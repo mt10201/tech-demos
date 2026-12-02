@@ -596,6 +596,27 @@ on the axle through its hole and turns while you wind. Mold masters (pendant, mi
 continuous coil half (bail cast solid, drill after), 4 hemisphere keys, 0.25 mm/side frame groove, 1.5 mm glue-bead
 channel, vertical outer lip. No logo or maker's mark.
 
+## Puzzle box ("Nine Gate" 4-step mechanical puzzle box)
+
+Sidebar mode **Puzzle box** (`puzzle_box.py`, `puzzle_box_page.py`; build + STEP + mechanism check + renders + docs + zips:
+`python scripts/build_puzzle_box.py [OUT]`, default `/workspace/exports/capeldesigns_puzzle_box/v1`). All six parts are
+build123d solids (exact STEP), no hardware, every part prints flat with no supports (widest bridge ≤ 8 mm).
+
+| size | cube | dial OD | drawer inside | left lift | press | clearances (slide / dial) |
+|---|---|---|---|---|---|---|
+| main | **130.9 = 1/4** | **65.45 = 1/8** | 109.2 × 113.5 × **65.45 = 1/8** | 15 | 4 | 0.30 / 0.35 |
+| mini | **65.45 = 1/8** | **32.725 = 1/16** | 52.3 × 54.55 × 28.5 (cubit skipped: 1/32 = 16.4 would halve the depth) | 8 | 3 | 0.25 / 0.30 |
+
+Solution: 1) left panel up to a hidden stop (its finger arm leaves the dial drum's tooth); 2) dial to 3, press, turn to 6
+(two fixed pins at different heights ride a two-level maze on the drum; pressing at 1 or 2 drops into blind pockets);
+3) between 5 and 6 a spiral face cam under the dial pulls the dovetail locking bar out of a pocket in the front panel, which
+then slides right and off; 4) the drawer slides out. At 9 the dial lifts out (main: 13 mm secret pocket in the drum).
+`mechanism_check()` poses the rigid parts and measures manifold intersection volumes: every solution move must be
+interference-free (< 0.05 mm³) and 24 wrong moves must collide (> 1 mm³). Shell prints back-face down so every
+plate stands vertical; the left panel is inserted from below (finger through the bottom-plate slot) and rests on the
+drawer rim. No logo or maker's mark.
+
+
 ## build123d dev features: fillet error reporting (PR #1525) and `filter_by_value` (PR #1524)
 
 Both are only on build123d `dev` (after 0.13.0), so **the app stays on the released build123d** (no git pin).
