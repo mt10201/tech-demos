@@ -574,6 +574,28 @@ direction (clockwise on CW, mirrored on CCW). Radial teardrop start hole at notc
 top, 1/4 in hex socket underneath (spin on a hex bit), and one 1.2 mm lift kerf (stops 1 mm above the plinth):
 golden pitch can't be unscrewed, so tie the coil through the kerf and lift each turn out. Print base-down, no supports.
 
+## Rodin coil family (pendant · mini · large split · stands · winding stand · mold masters)
+
+Sidebar mode **Rodin coil family** (`rodin_family.py`, `rodin_family_page.py`; build + renders + zips:
+`python scripts/build_rodin_family.py [OUT]`, default `/workspace/exports/capeldesigns_rodin_family/v1`). Reuses the
+photo-replica groove lattice (`geometry` + `boolean_mesh.grooved_solid`) and the tower-v3 / Moai mold seating
+(`moai_mold` constants). Royal cubit 523.6 mm, **halving fractions only**; every coil lands one real diameter on one:
+
+| piece | OD | ID | centre-line Ø | height | turns | groove | min wall | wire |
+|---|---|---|---|---|---|---|---|---|
+| pendant + Ø3 bail loop | 40 | **16.3625 = 1/32** | 28.18 | 11.82 | 13 + 13 | 1.2 × 0.9 | 1.37 | 18-20 AWG |
+| mini | 55 | **16.3625 = 1/32** | 35.68 | 19.32 | 25 + 25 | 0.8 × 0.65 | 0.88 | 22 AWG |
+| large (2 keyed halves) | 170.9 | 90.9 | **130.9 = 1/4** | 40 | 12 + 12 | 3.175 × 3.175 | 7.07 | 12-10 AWG |
+
+The sweep is tuned near the 150° signature so each direction is **one continuous groove** of N turns
+(2·sweep = 360·k/N, gcd(k, N) = 1 → 152.31° / 151.20° / 165°). Halves print flat face down without supports and
+register on 3 pins at 100/120/140° spacing (one way only): Ø1.75 filament offcuts (pendant, mini) or printed Ø6 pins
+(large, + glue-relief ring). Stands: concave saddle, front wire-exit slot, vortex-math index ring (9 ticks + upright
+numerals 1-9, 9 at the top, 0.6 mm emboss). Winding stands: flat Γ spindle plate + slotted cross foot; the coil hangs
+on the axle through its hole and turns while you wind. Mold masters (pendant, mini): STANDARD unvented, solid
+continuous coil half (bail cast solid, drill after), 4 hemisphere keys, 0.25 mm/side frame groove, 1.5 mm glue-bead
+channel, vertical outer lip. No logo or maker's mark.
+
 ## build123d dev features: fillet error reporting (PR #1525) and `filter_by_value` (PR #1524)
 
 Both are only on build123d `dev` (after 0.13.0), so **the app stays on the released build123d** (no git pin).
