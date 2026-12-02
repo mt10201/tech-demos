@@ -90,24 +90,23 @@ ver["_checks"] = {
 
 # STEP: flat parts via build123d (exact), coils via OpenCascade groove cut (rodin_torus.finished_solid) when present
 def step_from_manifold_prism(man_cs, thick, path):
-    from build123d import Polygon, extrude, export_step, Plane, Sketch, make_face, Wire, Face
+    """Exact STEP of a flat part: extrude its mid-plane section (outer loops minus holes) with build123d."""
     import build123d as bd
-    polys = man_cs.to_polygons()
-    faces = []
-    outer = None
-    sk = None
-    for p in polys:
-        pts = [tuple(map(float, q)) for q in p]
-        f = bd.Face(bd.Wire.make_polygon([bd.Vector(x, y, 0) for x, y in pts], close=True))
-        area = 0.5 * sum(pts[i][0] * pts[i - 1][1] - pts[i - 1][0] * pts[i][1] for i in range(len(pts)))
-        faces.append((area, f))
-    faces.sort(key=lambda a: -abs(a[0]))
-    face = faces[0][1]
-    for a, f in faces[1:]:
-        face = face - f if a * faces[0][0] < 0 else face + f
+    loops = []
+    for p in man_cs.to_polygons():
+        pts = [(float(x), float(y)) for x, y in p]
+        area = 0.5 * sum(pts[i - 1][0] * pts[i][1] - pts[i][0] * pts[i - 1][1] for i in range(len(pts)))
+        loops.append((area, bd.Face(bd.Wire.make_polygon([bd.Vector(x, y, 0) for x, y in pts], close=True))))
+    outer = [f for a, f in loops if a > 0]
+    holes = [f for a, f in loops if a < 0]
+    face = outer[0]
+    for f in outer[1:]:
+        face = face + f
+    for f in holes:
+        face = face - f
     solid = bd.extrude(face, thick)
     bd.export_step(solid, str(path))
-    return path
+    return solid
 
 # ---------------------------------------------------------------- renders
 ISO, TOP = (1.0, -1.25, 0.95), (0, 0, 1)
@@ -245,12 +244,18 @@ if not SKIP_STEP:
             cs = man.slice(0.5 * asm["dims"].plate_t)  # exact prism: its mid-plane slice is the profile
             p = STEP / f"winding_stand_{tag}_{k}.step"
             step_from_manifold_prism(cs, asm["dims"].plate_t, p); steps[p.name] = str(p)
-    tmp = Path("/workspace/wt-rodinfam/notes/tmp")
-    for name in C:
-        s = tmp / f"{name}.step"
-        if s.is_file():
-            dst = STEP / f"rodin_{name}_{C[name].od:g}mm_coil_body_no_bail_mm.step"
-            dst.write_bytes(s.read_bytes()); steps[dst.name] = str(dst)
+    # coil bodies (no bail): exact OpenCascade groove cut, minutes per coil (mini ~1 h). Opt-in cache dir:
+    #   COIL_STEP_DIR=/path  -> reuse /path/<name>.step, or build it there if COIL_STEP_BUILD=1
+    src = os.environ.get("COIL_STEP_DIR")
+    if src:
+        import rodin_torus as RT
+        for name in C:
+            s = Path(src) / f"{name}.step"
+            if not s.is_file() and os.environ.get("COIL_STEP_BUILD") == "1":
+                s.write_bytes(RT.finished_step_bytes(F.torus_params(C[name])))
+            if s.is_file():
+                dst = STEP / f"rodin_{name}_{C[name].od:g}mm_coil_body_no_bail_mm.step"
+                dst.write_bytes(s.read_bytes()); steps[dst.name] = str(dst)
     log("STEP", list(steps))
 
 # ---------------------------------------------------------------- dimensions
@@ -270,7 +275,7 @@ for n in molds:
 log("json")
 
 def f2(x):
-    return f"{x:.3f}".rstrip("0").rstrip(".")
+    return f"{x:.5f}".rstrip("0").rstrip(".")
 def cub(x):
     k = F.halving_match(x)
     return f"**{f2(x)} = {k}**" if k else f2(x)
@@ -337,15 +342,20 @@ PRINT_NOTES = """# Orca Slicer notes (CapelDesigns Rodin family v1) — files ar
 (OUT / "dimensions.md").write_text("\n".join(L) + "\n")
 
 # ---------------------------------------------------------------- zips (< 24 MB each, python zipfile)
-def zipit(name, files):
+def zipit(name, files, allow_lzma=False):
+    """Deflate zip; if that is >= 24 MB and allow_lzma, re-pack with LZMA (opens in 7-Zip / The Unarchiver / WinRAR)."""
     z = OUT / "zips" / name; z.parent.mkdir(exist_ok=True)
-    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zf:
-        for f in files:
-            zf.write(f, f.relative_to(OUT))
-    mb = z.stat().st_size / 1e6
-    log("zip", name, round(mb, 2), "MB")
+    for method in (zipfile.ZIP_DEFLATED, zipfile.ZIP_LZMA):
+        with zipfile.ZipFile(z, "w", method, **({"compresslevel": 9} if method == zipfile.ZIP_DEFLATED else {})) as zf:
+            for f in files:
+                zf.write(f, f.relative_to(OUT))
+        mb = z.stat().st_size / 1e6
+        if mb < 24 or not allow_lzma:
+            break
+        log("zip", name, round(mb, 2), "MB deflated -> retry LZMA")
+    log("zip", name, round(mb, 2), "MB", "LZMA" if method == zipfile.ZIP_LZMA else "deflate")
     assert mb < 24, name
-    return mb
+    return dict(mb=round(mb, 2), method="lzma" if method == zipfile.ZIP_LZMA else "deflate", files=[f.name for f in files])
 zs = {}
 for grp in sorted({g for _, g, _ in parts.values()}):
     files = sorted((STL / grp).glob("*.stl"))
@@ -357,7 +367,10 @@ for grp in sorted({g for _, g, _ in parts.values()}):
     else:
         zs[grp] = zipit(f"capeldesigns_rodin_{grp}_v1.zip", files)
 if steps:
-    zs["step"] = zipit("capeldesigns_rodin_step_v1.zip", sorted(STEP.glob("*.step")))
+    flat = sorted(STEP.glob("winding_stand_*.step"))
+    zs["step_winding_stands"] = zipit("capeldesigns_rodin_step_winding_stands_v1.zip", flat)
+    for f in sorted(STEP.glob("rodin_*_coil_body_*.step")):
+        zs["step_" + f.stem] = zipit(f"capeldesigns_{f.stem}_v1.zip", [f], allow_lzma=True)
 zs["renders"] = zipit("capeldesigns_rodin_renders_v1.zip", sorted(IMG.glob("*.png")))
 (OUT / "zips.json").write_text(json.dumps(zs, indent=2))
 log("done")
