@@ -554,6 +554,26 @@ ring bottom at the defaults) and spin on downward. Everything is parametric on s
   board and `summary.json` to `/workspace/exports/hho_vortex_ring/v2_top_round/` (it will not overwrite v1).
   Tests: `tests/test_hho_ring.py`.
 
+## Fibonacci cone jig (golden-pitch coil winding, 9-point index ring)
+
+Mode **Fibonacci cone jig** (`fib_cone_jig.py`, `fib_cone_page.py`, build: `scripts/build_fib_cone_jig.py`).
+A truncated cone with an external conical helical wire groove whose axial pitch grows x1.618 per turn (top turn
+= max(1.6 x wire, seat + 0.9 mm), so ridges stay >= 0.8 mm). Groove seat = wire + 0.3 mm, depth 0.6 x wire, round
+bottom with a 45-deg upper flank (no ceiling flatter than 45 deg). Sizes use royal-cubit halving fractions only:
+
+| Size | Base OD | Top OD | Height | Cubit |
+|---|---|---|---|---|
+| S | 40 | 8.181 | 45 | top OD = 1/64 |
+| M | 65.45 | 8.181 | 75 | base OD = 1/8, top OD = 1/64 |
+| L | 100 | 16.363 | 115 | top OD = 1/32 |
+| XL | 130.9 | 16.363 | 150 | base OD = 1/4, top OD = 1/32 |
+
+Grooves for 2.0 / 2.5 / 3.2 mm wire, CW and CCW. Plinth = 9-point vortex-math index ring: 9 V notches, raised
+stroke numerals (0.6 mm, >= 0.9 mm strokes; "6." and "9." dotted), 9 at the groove start, 1-8 in the winding
+direction (clockwise on CW, mirrored on CCW). Radial teardrop start hole at notch 9, tail hole on the axis at the
+top, 1/4 in hex socket underneath (spin on a hex bit), and one 1.2 mm lift kerf (stops 1 mm above the plinth):
+golden pitch can't be unscrewed, so tie the coil through the kerf and lift each turn out. Print base-down, no supports.
+
 ## build123d dev features: fillet error reporting (PR #1525) and `filter_by_value` (PR #1524)
 
 Both are only on build123d `dev` (after 0.13.0), so **the app stays on the released build123d** (no git pin).
