@@ -12,16 +12,27 @@ import paddle_boat as B
 def sidebar() -> B.BoatParams:
     sb = st.sidebar
     sb.header("Paddle-wheel speedboat (mm)")
+    drive = sb.radio("Drive", ["v2", "v1"], horizontal=True,
+                     format_func=lambda d: "v2: grip axle + single-strand U-path" if d == "v2" else "v1: band draped over smooth axle",
+                     help="v2 (default): axle hub with a slot and hook that grips the band, and a long U-path (stern hook -> "
+                          "front turning post -> axle) so the whole band works as one strand. v1: the first version.")
     L = sb.slider("Hull length (scales the hull)", 110.0, 145.0, 130.0, 1.0,
                   help="Beam = 0.5 L, deck 0.2 L, windshield top 0.346 L. 130 mm -> 130 x 65 x 45.")
     wd = sb.slider("Wheel diameter", 40.0, 56.0, 48.0, 1.0)
     n = sb.radio("Paddles per wheel", [8, 6], horizontal=True)
     pdp = sb.slider("Paddle depth (radial blade length)", 9.0, 18.0, 14.0, 0.5)
     pw = sb.slider("Paddle width (axial)", 8.0, 16.0, 12.0, 0.5)
-    span = sb.slider("Band anchor-to-axle length", 50.0, 80.0, 65.0, 1.0,
-                     help="Steering-post centre to axle centre. 65 mm suits a #32 band (3 in x 1/8 in).")
+    span = sb.slider("Band anchor-to-axle length", 50.0, 80.0, 72.0 if drive == "v2" else 65.0, 1.0, key=f"span_{drive}",
+                     help="Turning/steering post centre to axle centre. v2: 72 mm with a #33 band; v1: 65 mm with a #32.")
     num = sb.text_input("Race number (1-2 digits)", "7", max_chars=2)
     loop = sb.checkbox("Bow loop for a pull string", True)
+    hub_d, hub_len, wound_r = 9.5, 9.0, 14.0
+    if drive == "v2":
+        with sb.expander("v2 grip hub and band pit"):
+            hub_d = st.number_input("Hub diameter (grip)", 8.5, 11.0, 9.5, 0.5, help="Bigger hub = stronger, but each turn takes more band.")
+            hub_len = st.number_input("Hub length", 6.0, 12.0, 9.0, 0.5)
+            wound_r = st.number_input("Wound-band pit radius", 9.0, 17.0, 14.0, 0.5,
+                                      help="Room reserved under the axle for the band. The wrap-mode limit is when the bundle reaches this radius.")
     with sb.expander("Fits and float"):
         fit = st.number_input("Wheel bore clearance per side (push fit)", 0.05, 0.40, 0.20, 0.05)
         run = st.number_input("Axle slot running clearance per side", 0.20, 0.60, 0.35, 0.05)
@@ -34,7 +45,8 @@ def sidebar() -> B.BoatParams:
     return B.BoatParams(hull_length=float(L), wheel_d=float(wd), paddles=int(n), paddle_depth=float(pdp),
                         paddle_width=float(pw), band_span=float(span), race_number=num.strip() or "7", bow_loop=bool(loop),
                         fit_clear=float(fit), run_clear=float(run), snap_lip=float(lip), submersion=float(sub),
-                        walls=int(walls), infill=float(infill))
+                        walls=int(walls), infill=float(infill), drive=drive, hub_d=float(hub_d), hub_len=float(hub_len),
+                        wound_r=float(wound_r))
 
 
 @st.cache_data(show_spinner="Building boat, solving the waterline…", max_entries=6)
@@ -71,15 +83,20 @@ def _fig(parts, h=520, water=None):
 
 
 def render(p: B.BoatParams) -> None:
-    st.title("Paddle-wheel speedboat — rubber-band bath toy")
+    st.title("Paddle-wheel speedboat — rubber-band bath toy" + (" (v2)" if p.drive == "v2" else " (v1)"))
     try:
         B.validate(p)
     except ValueError as e:
         st.error(str(e)); return
-    st.caption("Original CapelDesigns design. Hook a rubber band over the steering post in the cockpit, run it back "
-               "along the channel and loop it over the middle of the axle. Click the axle into the stern slot, push a "
-               "wheel onto each D-shaped end until the axle is flush, roll the wheels **backward** to wind, set it in "
-               "the water and let go. Four printed parts, no glue, no hardware. **STL in millimetres. Not sliced.**")
+    if p.drive == "v2":
+        st.caption("Original CapelDesigns design, **v2 drive**. Push one end of the band through the slot in the axle hub and slip "
+                   "it over the hook on top: it cannot slip. Run the band forward past the stern hook, round the smooth turning "
+                   "post at the front of the cockpit and back to the hook, then click the axle into the stern slot, push a wheel "
+                   "onto each D-shaped end and roll the wheels **backward** to wind. Four printed parts, no glue, no hardware. "
+                   "**STL in millimetres. Not sliced.**")
+    else:
+        st.caption("Original CapelDesigns design, v1 drive: the band is draped over a smooth axle and the steering post. "
+                   "Roll the wheels **backward** to wind. **STL in millimetres. Not sliced.**")
     q, lay, fl, zw, fit, parts, A, flo, band, rep = _build(p)
     c = st.columns(5)
     c[0].metric("Total mass", f"{fl['total_mass_g']} g")
@@ -113,10 +130,15 @@ def render(p: B.BoatParams) -> None:
             st.download_button(f"Download {names[k]}.stl", stl, f"{names[k]}.stl", "model/stl", key=f"dl_{k}")
             st.json(ver)
     st.subheader("Rubber band")
-    st.markdown(f"Use a **{band['recommended']}** household rubber band for a {band['span_mm']:g} mm anchor-to-axle length: "
-                f"about {band['est_turns']} winding turns, roughly {band['est_run_m']} m of run (estimate, ~50 % paddle slip). "
-                "The band's flat length should be about 1.05–1.35× the span: slack enough to wind easily, short enough "
-                "to stay tight. A wide #64 is stronger but tends to spin the paddles.")
+    b, v1 = band["best"], band["v1_baseline"]
+    st.markdown(f"Use a **{band['recommended']}** household band ({b['flat_len_mm']:g} mm flat, {b['width_mm']:g} mm wide) for a "
+                f"{band['span_mm']:g} mm anchor-to-axle span. Tension is the same in every part of the loop (about "
+                f"{b['pull_N_at_4x']} N at 4× stretch for a 3.2 mm band); the gain over v1 comes from the longer band and the grip. "
+                f"**Twist mode** (the grip lets the two legs twist into a rope): about **{b['twist_turns']} turns** to 4× "
+                f"stretch, **{b['twist_usable']} usable** turns, roughly **{b['run_m_twist']} m** of run. **Wrap mode** "
+                f"(legs laid onto the hub, growing radius): only {b['wrap_turns']} turns / {b['run_m_wrap']} m, a floor. "
+                f"v1 with its {v1['band']} band, same model: twist {v1['twist_turns']} turns (if it didn't slip), wrap {v1['wrap_turns']}. "
+                "Estimates (neo-Hookean band, 50 % paddle slip); stop winding at the first kink or coil in the rope.")
     st.dataframe(band["table"], hide_index=True)
     st.subheader("Float & stability"); st.json(fl)
     st.subheader("Fit checks"); st.json(fit)

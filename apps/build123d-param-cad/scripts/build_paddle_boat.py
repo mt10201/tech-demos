@@ -1,5 +1,6 @@
 """Build the rubber-band paddle-wheel speedboat: STLs, verification JSON, float check, renders, README.
-Usage: build_paddle_boat.py [OUT]   (default /workspace/exports/paddle_boat_v1)"""
+Usage: build_paddle_boat.py [OUT] [drive]   drive v2 (default, grip axle + single-strand U-path -> /workspace/exports/paddle_boat_v2)
+                                            or v1 (draped band; pass an explicit OUT, never the v1 folder of record)"""
 import os, json, sys, math
 from pathlib import Path
 os.environ.setdefault("PYOPENGL_PLATFORM", "egl")
@@ -9,7 +10,8 @@ from PIL import Image, ImageDraw
 import paddle_boat as B
 from moai_render import look_at, board
 
-OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/workspace/exports/paddle_boat_v1"); OUT.mkdir(parents=True, exist_ok=True)
+DRIVE = sys.argv[2] if len(sys.argv) > 2 else "v2"
+OUT = Path(sys.argv[1] if len(sys.argv) > 1 else "/workspace/exports/paddle_boat_v2"); OUT.mkdir(parents=True, exist_ok=True)
 SH = OUT / "screenshots"; SH.mkdir(exist_ok=True)
 HULL, WHEEL, AXLE, BAND, WATER = (0.85, 0.16, 0.14), (0.98, 0.80, 0.10), (0.25, 0.25, 0.28), (0.95, 0.55, 0.15), (0.30, 0.60, 0.95)
 _R = {}
@@ -37,7 +39,7 @@ def render(items, path, direction, title="", size=(1000, 760), target=None, mag=
 
 
 def main():
-    q, out, lay = B.build(B.DEFAULT)
+    q, out, lay = B.build(B.BoatParams(drive=DRIVE, band_span=72.0 if DRIVE == "v2" else 65.0))
     fl = B.float_check(q, out, lay)
     ver = B.verify(q, out, lay)
     band = B.band_recommendation(q, lay)
@@ -55,7 +57,17 @@ def main():
     shots = []
     shots.append(render(asm, SH / "01_assembled_iso.png", (1.0, -1.25, 0.9), "Paddle-wheel speedboat - assembled (iso, band shown orange)"))
     shots.append(render(asm, SH / "02_assembled_iso_rear.png", (-1.1, 1.0, 0.9), "Assembled - rear 3/4"))
-    shots.append(render(asm, SH / "03_top.png", (0, 0, 1), "Top: steering-post anchor, band channel, stern axle slot", up=(1, 0, 0)))
+    shots.append(render(asm, SH / "03_top_U_path.png", (0, 0, 1), "Top: single-strand U-path - axle slot -> hook H -> front turning post -> back to axle", up=(1, 0, 0)))
+    ax_c = np.array([lay["x_ax"], 0.0, lay["z_ax"]])
+    bw = B.band_mesh(lay, wound=True)
+    wasm = [(A["hull"], HULL), (A["axle"], AXLE), (A["wheel_L"], WHEEL), (A["wheel_R"], WHEEL), (bw, BAND, 0.55)]
+    shots.append(render(wasm, SH / "06_wound_band_envelope.png", (1.0, -1.25, 0.9), "Fully wound band envelope (wrap-mode worst case, r = %.0f mm) and strand paths" % lay["wind_r"]))
+    shots.append(render([(A["axle"], AXLE), (A["hull"], HULL, 0.25)], SH / "07_axle_slot_hook_closeup.png", (-0.9, -0.6, 0.75),
+                        "Axle hub: through slot (axis fore-aft) + mushroom hook on top; sits between the slot cheeks", target=ax_c, mag=16))
+    shots.append(render([(out["axle"], AXLE)], SH / "08_axle_hub_print_closeup.png", (0.55, -1.0, 0.7),
+                        "Axle hub as printed (lying on its flat): slot with peaked roof, hook on top", target=out["axle"].bounds.mean(0), mag=16))
+    shots.append(render([(A["hull"], HULL), (A["axle"], AXLE)], SH / "09_stern_hub_in_channel.png", (-1.2, -0.7, 0.9),
+                        "Stern: axle hub in the band pit between the snap-slot cheeks", target=ax_c, mag=28))
     # floating pose + water
     T = trimesh.transformations.rotation_matrix(fl["_theta"], [0, 1, 0], point=fl["_CG"])
     fz = []
@@ -77,9 +89,14 @@ def main():
     shots.append(render([(out["wheel_6paddle"], WHEEL)], SH / "14_wheel_6paddle.png", (0.5, -0.8, 1.2), "Wheel, 6 paddles - print 2, flat on bed"))
     board(shots[:4], SH / "00_overview.png", "Paddle-wheel speedboat v1 (CapelDesigns original)", cols=2)
     summary = dict(params=B.params_dict(q), report=rep, float={k: v for k, v in fl.items() if not k.startswith("_")},
-                   verify=ver, band=band, files=list(files.values()))
+                   verify=ver, band=band, files=list(files.values()), model_notes=dict(
+                       G_rubber_MPa=B.G_RUBBER, lam_max=B.LAM_MAX, paddle_slip=B.SLIP,
+                       wrap_mode="legs lay onto the hub in layers; wound radius grows every turn (conservative lower bound)",
+                       twist_mode="grip makes the two legs twist into a rope (rubber-motor mode); optimistic: stop at first supercoil"))
     (OUT / "verification.json").write_text(json.dumps(summary, indent=2, default=float))
     print(json.dumps(dict(report=rep, float=summary["float"], band={k: v for k, v in band.items() if k != "table"}), default=float))
+    for r in band["table"]:
+        print(r)
     print(json.dumps({k: v for k, v in ver.items()}, default=float))
     print("\n".join(shots))
 

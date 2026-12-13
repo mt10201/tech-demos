@@ -26,8 +26,12 @@ SMALL_PARTS_D, SMALL_PARTS_L = 31.7, 57.1   # 16 CFR 1501 test cylinder (approx:
 D_FLAT_K = 0.70            # D flat at 0.70*r below centre -> lowest round flank 45.6 deg off horizontal when printed on the flat
 
 # common household rubber bands: name -> (flat length mm, width mm, thickness mm)
-BANDS = {"#31": (63.5, 3.2, 0.8), "#32": (76.2, 3.2, 0.8), "#33": (88.9, 3.2, 0.8),
-         "#62": (63.5, 6.4, 0.8), "#64": (88.9, 6.4, 0.8)}
+# (flat length mm, flat width mm, wall thickness mm); loop circumference = 2 x flat length
+BANDS = {"#32": (76.2, 3.2, 1.6), "#33": (88.9, 3.2, 1.6), "#64": (88.9, 6.4, 1.6),
+         "#84": (127.0, 6.4, 1.6), "#117B": (177.8, 3.2, 1.6)}
+G_RUBBER = 0.40            # MPa, neo-Hookean shear modulus of a household natural-rubber band
+LAM_MAX = 4.0              # working stretch limit (4x the relaxed loop length)
+SLIP = 0.5                 # paddle-wheel slip: ground distance per wheel turn = (1-SLIP) x pi x D
 
 
 @dataclass(frozen=True)
@@ -38,7 +42,12 @@ class BoatParams:
     paddle_depth: float = 14.0       # radial blade depth (drum radius = wheel_d/2 - depth)
     paddle_width: float = 12.0       # axial width of wheel / blades
     paddle_t: float = 2.4            # blade thickness
-    band_span: float = 65.0          # steering-post (anchor) centre to axle centre
+    band_span: float = 72.0          # turning-post centre to axle centre (v1 default was 65)
+    drive: str = "v2"                # "v2" = grip axle + single-strand U-path; "v1" = band draped over a smooth axle
+    hub_d: float = 9.5               # v2 axle hub (grip) diameter
+    hub_len: float = 9.0             # v2 hub length along the axle
+    wound_r: float = 14.0            # v2 pit radius reserved for the wound band (wrap-mode worst case)
+    post_r: float = 4.5              # v2 turning-post radius (neck)
     race_number: str = "7"
     bow_loop: bool = True
     fit_clear: float = 0.20          # per side: wheel D-bore on axle (snug push fit)
@@ -137,8 +146,16 @@ def layout(p: BoatParams) -> dict:
                slot_r=r + p.run_clear,
                wheel_y0=B / 2 + p.wheel_gap, wheel_y1=B / 2 + p.wheel_gap + p.paddle_width)
     lay["axle_len"] = 2 * lay["wheel_y1"]
+    lay["drive"] = p.drive
+    ws_len = 15.0 * s
+    if p.drive == "v2":
+        zl = z_ax + 1.5
+        lay.update(hub_r=p.hub_d / 2, hub_len=p.hub_len, wind_r=p.wound_r, z_floor=z_ax - p.wound_r - 1.0, z_trench=Hd - 5.0, z_leg=zl,
+                   post_r=p.post_r, ch_w=16.0, pocket=(x_post - 10.0, x_post + 7.5), pocket_w=26.0,
+                   x_H=x_ax + p.wound_r + 7.0, y_H=-3.0, H_r=2.2)
+        ws_len = 7.5 * s
     lay["coaming"] = (lay["pocket"][0] - 4.0, lay["pocket"][1] + 2.0)
-    lay["ws"] = (lay["pocket"][1] - 1.0, lay["pocket"][1] + 15.0 * s)
+    lay["ws"] = (lay["pocket"][1] - 1.0, lay["pocket"][1] + ws_len)
     return lay
 
 
@@ -221,10 +238,19 @@ def validate(p: BoatParams):
     lay = layout(p)
     if lay["R"] - p.paddle_depth < lay["r"] + 3.0:
         raise ValueError("Paddle depth too large: the wheel drum must be at least 3 mm thicker than the axle bore.")
-    if lay["ws"][1] > lay["L"] / 2 - 10.0 * lay["s"]:
+    if p.drive not in ("v1", "v2"):
+        raise ValueError("Drive must be v1 or v2.")
+    if p.drive == "v2":
+        if p.hub_d < p.axle_d + 1.5 or p.hub_d > 11.0:
+            raise ValueError("Hub diameter must be 1.5 mm over the axle and at most 11 mm.")
+        if p.hub_len > lay["ch_w"] - 3.0 or p.hub_len < 6.0:
+            raise ValueError("Hub length must be 6 mm to 3 mm less than the channel width.")
+        if p.wound_r < p.hub_d / 2 + 3.0:
+            raise ValueError("Wound-band radius must be at least 3 mm over the hub radius.")
+    if lay["ws"][1] > lay["L"] / 2 - (16.5 if p.drive == "v2" else 10.0) * lay["s"]:
         raise ValueError("Band span too long for this hull: the cockpit/windshield runs into the bow. "
                          "Shorten the span or lengthen the hull.")
-    if lay["pocket"][0] < lay["x_ax"] + lay["slot_r"] + 6.0:
+    if lay["pocket"][0] < lay["x_ax"] + (lay["wind_r"] + 7.0 + 5.6 if p.drive == "v2" else lay["slot_r"] + 6.0):
         raise ValueError("Band span too short: the cockpit would overlap the axle slot.")
     if lay["z_floor"] < 4.0:
         raise ValueError("Axle sits too low for the band channel (floor < 4 mm). Use a bigger wheel or less submersion.")
@@ -232,7 +258,7 @@ def validate(p: BoatParams):
 
 
 # ------------------------------------------------------------------------------------------------ parts
-def hull(p: BoatParams, lay: dict | None = None):
+def hull(p: BoatParams, lay: dict | None = None, envelope: bool = False, both: bool = False):
     from shapely.geometry import box, Point, Polygon
     from shapely.ops import unary_union
     mf = _mf()
@@ -292,7 +318,7 @@ def hull(p: BoatParams, lay: dict | None = None):
         body = body + part
     # bow loop for a pull string: upright fin with a teardrop hole (point up)
     if p.bow_loop:
-        fx0, fx1 = L / 2 - 18.0 * s, L / 2 - 7.5 * s
+        fx0, fx1 = (L / 2 - 16.0 * s, L / 2 - 5.0 * s) if p.drive == "v2" else (L / 2 - 18.0 * s, L / 2 - 7.5 * s)
         fin = _rounded_block(_rrect(fx0, fx1, 5.0, 2.4), Hd - 1.0, Hd + 10.0, 2.4)
         hr, hz = 2.4, Hd + 4.6
         td = Point(0, 0).buffer(hr, quad_segs=16).union(Polygon([(-hr * 0.7071, hr * 0.7071), (0, hr * 1.4142), (hr * 0.7071, hr * 0.7071)]))
@@ -300,6 +326,12 @@ def hull(p: BoatParams, lay: dict | None = None):
         hole = _side_extrude(td, -5.0, 5.0)
         body = body + (fin - hole)
 
+    env = body                                 # uncut hull: the volume that actually displaces water
+    if envelope:
+        return env
+    if p.drive == "v2":
+        fin = _v2_cuts(p, lay, body)
+        return (fin, env) if both else fin
     # ---- cuts: cockpit pocket, band channel, axle slot
     zf = lay["z_floor"]
     pk0, pk1 = lay["pocket"]
@@ -318,10 +350,38 @@ def hull(p: BoatParams, lay: dict | None = None):
     head = mf.Manifold.cylinder(ph - pr, pr, ph, SEG).translate((lay["x_post"], 0, zt - (ph - pr) - 1.5))
     cap = mf.Manifold.cylinder(1.5, ph, ph - 1.0, SEG).translate((lay["x_post"], 0, zt - 1.5))
     body = body + post + head + cap
+    return (body, env) if both else body
+
+
+def _v2_cuts(p: BoatParams, lay: dict, body):
+    """v2 drive: bundle pit round the axle, shallow trench to the cockpit, stern snap slot, turning post P (front of the
+    cockpit) and anchor hook H (just ahead of the pit). Both posts have 45-degree flared heads."""
+    from shapely.geometry import box
+    mf = _mf()
+    xa, za, wr = lay["x_ax"], lay["z_ax"], lay["wind_r"]
+    zf, zt, zl = lay["z_floor"], lay["z_trench"], lay["z_leg"]
+    pk0, pk1 = lay["pocket"]
+    cuts = [_slab(_rrect(pk0, pk1, lay["pocket_w"], 6.0), zt, 200.0),
+            _slab(_rrect(xa - wr - 2.0, xa + wr + 3.0, lay["ch_w"], 5.0), zf, 200.0),
+            _slab(_rrect(xa + wr, pk0 + 4.0, lay["ch_w"], 3.0), zt, 200.0)]
+    sr, yb = lay["slot_r"], lay["B"] / 2 + 5.0
+    cuts.append(_ycyl(sr, -yb, yb, xa, za))
+    cuts.append(_slab(box(xa - (sr - p.snap_lip), -yb, xa + (sr - p.snap_lip), yb), za, 200.0))
+    body = body - mf.Manifold.batch_boolean(cuts, mf.OpType.Add)
+
+    def post(x, y, r, rh):
+        z0 = zt - 0.5
+        ztn = zl + 3.4
+        neck = mf.Manifold.cylinder(ztn - z0, r, r, SEG).translate((x, y, z0))
+        flare = mf.Manifold.cylinder(rh - r, r, rh, SEG).translate((x, y, ztn))          # 45 deg
+        cap = mf.Manifold.cylinder(1.4, rh, rh - 1.0, SEG).translate((x, y, ztn + rh - r))
+        return neck + flare + cap
+    body = body + post(lay["x_post"], 0.0, lay["post_r"], lay["post_r"] + 2.0)
+    body = body + post(lay["x_H"], lay["y_H"], lay["H_r"], lay["H_r"] + 1.4)
     return body
 
 
-def axle(p: BoatParams, lay: dict | None = None):
+def _axle_v1(p: BoatParams, lay: dict | None = None):
     """D-section axle along y (assembly frame), flat facing -z... returned in PRINT frame: lying on its flat on z=0."""
     from shapely.geometry import Point, box
     mf = _mf()
@@ -337,6 +397,38 @@ def axle(p: BoatParams, lay: dict | None = None):
     m = mf.Manifold.batch_hull(sl)                        # axis along z, flat at y = -0.7r
     m = m.rotate((0, 90, 0))                              # axis along x; (u,v,w)->(w, v, -u)
     m = m.rotate((90, 0, 0))                              # flat (v=-0.7r) -> z = -0.7r
+    bb = m.bounding_box()
+    return m.translate((-(bb[0] + bb[3]) / 2, -(bb[1] + bb[4]) / 2, -bb[2]))
+
+
+def axle(p: BoatParams, lay: dict | None = None):
+    """v2 axle (PRINT frame, lying on its flat): 7 mm D shaft + 9.5 mm D hub with a through slot (axis fore-aft when
+    fitted, peaked roof so it prints without support) and a mushroom nub on top. Bands push through the slot and
+    slip over the nub, so they cannot slip on the first turn."""
+    from shapely.geometry import Point, box, Polygon
+    mf = _mf()
+    lay = lay or layout(p)
+    if p.drive == "v1":
+        return _axle_v1(p, lay)
+    r, A, hr = lay["r"], lay["axle_len"], p.hub_d / 2
+
+    def Dp(rad):
+        return Point(0, 0).buffer(rad, quad_segs=32).intersection(box(-rad, -D_FLAT_K * r, rad, rad))
+
+    def hulled(D, z0, z1, ch):
+        return mf.Manifold.batch_hull([mf.Manifold.extrude(_cs(D.buffer(-ch, quad_segs=6)), 1e-3).translate((0, 0, z0)),
+                                       mf.Manifold.extrude(_cs(D), 1e-3).translate((0, 0, z0 + ch)),
+                                       mf.Manifold.extrude(_cs(D), 1e-3).translate((0, 0, z1 - ch - 1e-3)),
+                                       mf.Manifold.extrude(_cs(D.buffer(-ch, quad_segs=6)), 1e-3).translate((0, 0, z1 - 1e-3))])
+    m = hulled(Dp(r), 0.0, A, 0.5) + hulled(Dp(hr), A / 2 - p.hub_len / 2, A / 2 + p.hub_len / 2, 0.8)
+    slot = Polygon([(-2.5, -1.4), (2.5, -1.4), (2.5, 1.1), (1.2, 2.4), (-1.2, 2.4), (-2.5, 1.1)])   # a=axle axis, b=up
+    cut = mf.Manifold.extrude(_cs(slot), 2 * hr + 4.0).translate((0, 0, -hr - 2.0)).rotate((0, 90, 0))   # axis -> x'
+    m = m - cut.translate((0, 0, A / 2))
+    rn = 1.3
+    nub = (mf.Manifold.cylinder(3.4, rn, rn, 32) + mf.Manifold.cylinder(1.0, rn, rn + 1.0, 32).translate((0, 0, 3.4))
+           + mf.Manifold.cylinder(1.0, rn + 1.0, rn + 0.2, 32).translate((0, 0, 4.4)))
+    m = m + nub.rotate((-90, 0, 0)).translate((0, hr - 1.0, A / 2))                                  # +z -> +y' (up)
+    m = m.rotate((0, 90, 0)).rotate((90, 0, 0))
     bb = m.bounding_box()
     return m.translate((-(bb[0] + bb[3]) / 2, -(bb[1] + bb[4]) / 2, -bb[2]))
 
@@ -399,6 +491,35 @@ def _place_axle(tm_axle, lay):
 
 
 def band_mesh(lay, wound=False, r_band=0.9):
+    if lay.get("drive") == "v2":
+        return _band_mesh_v2(lay, wound)
+    return _band_mesh_v1(lay, wound, r_band)
+
+
+def _band_path_v2(lay, wound, rb=0.85):
+    xa, za = lay["x_ax"], lay["z_ax"]
+    zA = za + (lay["wind_r"] if wound else lay["hub_r"] + rb)
+    xP, rp, zl = lay["x_post"], lay["post_r"] + rb, lay["z_leg"]
+    xH, yH, rH = lay["x_H"], lay["y_H"], lay["H_r"] + rb
+    pts = [(xa, -2.0, zA), (xH, yH - rH, zl), (xP, -rp, zl)]
+    pts += [(xP + rp * math.sin(f), -rp * math.cos(f), zl) for f in np.linspace(0, math.pi, 25)[1:-1]]
+    pts += [(xP, rp, zl), (xa, 2.0, zA)]
+    return np.array(pts, float)
+
+
+def _band_mesh_v2(lay, wound=False, rb=0.8):
+    """Single-strand U-path: axle slot -> stern hook H -> front turning post P -> back to the axle. wound=True starts the
+    legs on the full wound-band envelope (radius wound_r) and appends that envelope (last body)."""
+    import trimesh
+    pts = _band_path_v2(lay, wound)
+    parts = [trimesh.creation.cylinder(radius=rb, segment=[pts[i], pts[i + 1]], sections=14) for i in range(len(pts) - 1)]
+    if wound:
+        parts.append(trimesh.creation.cylinder(radius=lay["wind_r"], segment=[[lay["x_ax"], -lay["hub_len"] / 2, lay["z_ax"]],
+                                                                                [lay["x_ax"], lay["hub_len"] / 2, lay["z_ax"]]], sections=64))
+    return trimesh.util.concatenate(parts)
+
+
+def _band_mesh_v1(lay, wound=False, r_band=0.9):
     """Two strands from the post (front tangent) to the axle top/bottom tangents; wound=True adds the wrap envelope."""
     import trimesh
     xp, za, xa = lay["x_post"], lay["z_ax"], lay["x_ax"]
@@ -512,7 +633,7 @@ def float_check(p: BoatParams, out: dict, lay: dict, band_g=1.5) -> dict:
     cgs["band"] = np.array([(lay["x_post"] + lay["x_ax"]) / 2, 0.0, lay["z_ax"]])
     M = sum(masses.values())
     CG = sum(masses[k] * cgs[k] for k in masses) / M
-    meshes = [m for _, m, _ in items]
+    meshes = [out.get("hull_env", hull_tm)] + [m for _, m, _ in items[1:]]      # displacement uses the uncut hull
     Vt = M / RHO_WATER
 
     def solve_theta(th):
@@ -583,7 +704,8 @@ def float_check(p: BoatParams, out: dict, lay: dict, band_g=1.5) -> dict:
 # ------------------------------------------------------------------------------------------------ build / verify
 def build_once(p: BoatParams):
     lay = validate(p)
-    out = dict(hull=_tm(hull(p, lay)), axle=_tm(axle(p, lay)), wheel=_tm(wheel(p, None, lay)))
+    hm, he = hull(p, lay, both=True)
+    out = dict(hull=_tm(hm), hull_env=_tm(he), axle=_tm(axle(p, lay)), wheel=_tm(wheel(p, None, lay)))
     return out, lay
 
 
@@ -662,6 +784,7 @@ def verify(p: BoatParams, out: dict, lay: dict) -> dict:
     band_hit = sum(_ivol(A["hull"], b) for b in band.split(only_watertight=False) if b.is_volume)
     wound = [b for b in bandw.split(only_watertight=False) if b.is_volume][-1]
     wound_hit = _ivol(A["hull"], wound)
+    wound_gap = round(_man(wound).min_gap(hm, 10.0), 3)
     gaps = dict(wheel_to_hull_mm=round(min(_man(A["wheel_L"]).min_gap(hm, 10.0), _man(A["wheel_R"]).min_gap(hm, 10.0)), 3),
                 axle_to_slot_mm=round(am.min_gap(hm, 5.0), 3),
                 wheel_bore_clearance_per_side_mm=p.fit_clear, slot_running_clearance_per_side_mm=p.run_clear,
@@ -669,37 +792,112 @@ def verify(p: BoatParams, out: dict, lay: dict) -> dict:
                 axle_across_flat_mm=round(lay["r"] * (1 + D_FLAT_K), 2))
     res["fit"] = dict(interference_mm3={k: round(v, 4) for k, v in inter.items()},
                       band_strands_vs_hull_mm3=round(band_hit, 4), wound_band_envelope_vs_hull_mm3=round(wound_hit, 4),
-                      **gaps)
+                      wound_band_envelope_gap_to_hull_mm=wound_gap, drive=p.drive, **gaps)
+    if p.drive == "v2":
+        res["fit"].update(hub_d_mm=p.hub_d, hub_len_mm=p.hub_len, channel_width_mm=lay["ch_w"],
+                          hub_to_channel_wall_each_side_mm=round((lay["ch_w"] - p.hub_len) / 2, 2),
+                          turning_post_radius_mm=lay["post_r"], turning_post_head_radius_mm=lay["post_r"] + 2.0,
+                          hook_H_to_wound_envelope_mm=round(lay["x_H"] - lay["H_r"] - 1.4 - (lay["x_ax"] + lay["wind_r"]), 2),
+                          band_span_mm=p.band_span)
     f = res["fit"]
     f["ok"] = bool(all(v < 0.05 for v in inter.values()) and band_hit < 0.05 and wound_hit < 0.05
-                   and f["wheel_to_hull_mm"] >= p.wheel_gap - 0.3 and f["axle_to_slot_mm"] > 0.05)
+                   and f["wheel_to_hull_mm"] >= p.wheel_gap - 0.3 and f["axle_to_slot_mm"] > 0.05
+                   and (p.drive == "v1" or (f["wound_band_envelope_gap_to_hull_mm"] >= 0.5 and f["hook_H_to_wound_envelope_mm"] >= 1.0)))
     return res
 
 
-def band_recommendation(p: BoatParams, lay: dict | None = None) -> dict:
-    """Pick the #3x band whose flat length is 1.05-1.35 x the anchor-to-axle span (slight slack: the band winds
-    onto the axle; too long = slack first turns, too short = over-stretched at full wind)."""
+def _bundle(lay, p):
+    """(hub radius, wound-band radius limit, hub length, post radius, anchor span) of the drive that lay describes."""
+    if lay["drive"] == "v2":
+        return lay["hub_r"], lay["wind_r"], p.hub_len, lay["post_r"], p.band_span
+    return lay["r"], lay["wind_r"], lay["ch_w"], lay["post_r"], p.band_span
+
+
+def _wrap_sim(path_free, C, r0, r_max, hub_len, w, t0, legs=2):
+    """Wrap mode: every turn lays the band legs onto the hub in layers, so the wound radius grows each turn.
+    Stops at LAM_MAX stretch or when the bundle reaches r_max. Returns turns, turns-to-taut, turns-to-1.3x, limit, lam."""
+    n, wr, r, dn = 0.0, 0.0, r0, 0.02
+    n1 = n13 = None
+    lim, lam = "stretch", 0.0
+    while n < 60:
+        lam = (path_free + wr) / C
+        if n1 is None and lam >= 1.0:
+            n1 = n
+        if n13 is None and lam >= 1.3:
+            n13 = n
+        if lam >= LAM_MAX:
+            break
+        sq = math.sqrt(max(lam, 1.0))
+        layers = max(1, math.ceil(legs * (w / sq) / max(hub_len - 1.0, 1.0)))
+        r += (t0 / sq) * layers * dn
+        if r > r_max:
+            lim = "channel"
+            break
+        wr += legs * 2 * math.pi * r * dn
+        n += dn
+    return n, (0.0 if n1 is None else n1), (n if n13 is None else n13), lim, lam
+
+
+def _twist_sim(span, l0, w, t0, post_r, r_ax):
+    """Twist mode (how rubber-band motors work): with a positive grip the two legs twist into a rope between the axle
+    and the turning post. Leg length l = sqrt(span^2 + (2 pi rho N)^2); rope helix radius rho ~ half the stretched band
+    width + thickness. Returns N at taut, at 1.3x, at LAM_MAX and the stretch at that point."""
+    C = 2 * l0
+    leg = (C - math.pi * (post_r + 0.8) - math.pi * (r_ax + 0.8) * 0.5) / 2          # unstretched length of each leg
+    out = {}
+    N = 0.0
+    while N < 120:
+        lam = span / leg
+        for _ in range(6):
+            rho = 0.5 * (w + t0) / math.sqrt(max(lam, 1.0)) + 0.5
+            lam = math.hypot(span, 2 * math.pi * rho * N) / leg
+        if "taut" not in out and lam >= 1.0:
+            out["taut"] = N
+        if "x13" not in out and lam >= 1.3:
+            out["x13"] = N
+        if lam >= LAM_MAX:
+            break
+        N += 0.1
+    return dict(turns=round(N, 1), taut=round(out.get("taut", 0.0), 1), usable=round(N - out.get("x13", 0.0), 1), lam0=span / leg)
+
+
+def band_model(p: BoatParams, lay: dict | None = None) -> list:
     lay = lay or layout(p)
-    span = p.band_span
-    wrap = math.pi * (p.axle_d + 2 * 0.8)            # band length taken per axle turn (two strands side by side)
+    r0, rmax, hl, pr, span = _bundle(lay, p)
+    pf = 2 * span + math.pi * (pr + 0.8)
     rows = []
-    for name, (l0, w, t) in BANDS.items():
-        ratio = l0 / span
-        # safe working stretch ~3.5x flat length; extra length available for wrapping
-        turns = max(0.0, (3.5 * l0 - span) / wrap)
-        rows.append(dict(band=name, flat_len_mm=l0, width_mm=w, ratio=round(ratio, 2), est_turns=round(turns, 1)))
-    ok = [r for r in rows if 1.05 <= r["ratio"] <= 1.35 and r["width_mm"] < 4]
-    best = min(ok, key=lambda r: abs(r["ratio"] - 1.17)) if ok else min(rows, key=lambda r: abs(r["ratio"] - 1.17))
-    run = best["est_turns"] * math.pi * p.wheel_d * 0.5    # ~50 % paddle slip
-    return dict(span_mm=span, recommended=best["band"], est_turns=best["est_turns"],
-                est_run_m=round(run / 1000, 2), table=rows)
+    for name, (l0, w, t0) in BANDS.items():
+        C = 2 * l0
+        wr = _wrap_sim(pf, C, r0, rmax, hl, w, t0, 2)
+        tw = _twist_sim(span, l0, w, t0, pr, r0)
+        pull = G_RUBBER * w * t0 * (LAM_MAX - LAM_MAX ** -2)
+        rows.append(dict(band=name, flat_len_mm=l0, width_mm=w, loop_mm=round(C, 1), slack=round(pf / C, 2),
+                         wrap_turns=round(wr[0], 1), wrap_usable=round(wr[0] - wr[2], 1), wrap_limit=wr[3],
+                         twist_turns=tw["turns"], twist_usable=tw["usable"],
+                         pull_N_at_4x=round(pull, 1),
+                         run_m_wrap=round((wr[0] - wr[2]) * math.pi * p.wheel_d * (1 - SLIP) / 1000, 2),
+                         run_m_twist=round(tw["usable"] * math.pi * p.wheel_d * (1 - SLIP) / 1000, 2)))
+    return rows
+
+
+def band_recommendation(p: BoatParams, lay: dict | None = None) -> dict:
+    """Recommend a household band for this drive and compare it with the v1 drive (same model).
+    Candidates must fit the 4.5 mm axle slot folded (width < 4 mm) and be a common office size (#32/#33)."""
+    lay = lay or layout(p)
+    rows = band_model(p, lay)
+    cands = [r for r in rows if r["width_mm"] < 4 and r["band"] in ("#32", "#33")]
+    best = max(cands, key=lambda r: (r["twist_usable"], r["wrap_usable"]))
+    p1 = replace(p, drive="v1", band_span=65.0, z_axle=p.z_axle)
+    v1 = {r["band"]: r for r in band_model(p1, layout(p1))}["#32"]
+    return dict(span_mm=p.band_span, drive=p.drive, recommended=best["band"], table=rows, best=best, v1_baseline=v1,
+                est_turns=best["twist_turns"], est_turns_wrap=best["wrap_turns"], est_run_m=best["run_m_twist"])
 
 
 def report(p: BoatParams, lay: dict) -> dict:
     return dict(hull_LxBxH_mm=[round(lay["L"], 1), round(lay["B"], 1), round(lay["H_top"], 1)],
                 overall_width_with_wheels_mm=round(lay["axle_len"], 1), axle_length_mm=round(lay["axle_len"], 1),
                 axle_height_mm=round(lay["z_ax"], 2), axle_x_from_stern_mm=round(lay["x_ax"] + lay["L"] / 2, 1),
-                band_span_mm=p.band_span, channel_floor_z_mm=round(lay["z_floor"], 2))
+                band_span_mm=p.band_span, channel_floor_z_mm=round(lay["z_floor"], 2), drive=p.drive)
 
 
 def stl_bytes(tm) -> bytes:
