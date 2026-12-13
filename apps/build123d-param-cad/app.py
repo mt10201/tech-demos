@@ -45,7 +45,7 @@ MM = MM_PER_IN
 
 
 with st.sidebar:
-    mode = st.radio("Mode", ["Torus", "Mold master", "Moai statue", "Black Madonna", "Photo → master", "Photo → 3D (Idol)", "Photo → relief", "Schauberger vortex", "Concrete test specimen molds", "Tetrix brazing jig", "Spiral wire jig", "HHO vortex nozzle ring", "Fibonacci cone jig", "Rodin coil family", "Puzzle box"], horizontal=True,
+    mode = st.radio("Mode", ["Torus", "Mold master", "Moai statue", "Black Madonna", "Photo → master", "Photo → 3D (Idol)", "Photo → relief", "Schauberger vortex", "Concrete test specimen molds", "Tetrix brazing jig", "Spiral wire jig", "HHO vortex nozzle ring", "Fibonacci cone jig", "Rodin coil family", "Puzzle box", "Paddle-wheel boat"], horizontal=True,
                     help="Mold master: silicone mold positives (two halves) + pour frame for this torus. "
                          "Moai statue: a separate side part, a 6 in Rapa Nui moai. "
                          "Black Madonna: a 4 in (101.6 mm) Chartres Black Madonna de Sous-Terre mold master. "
@@ -59,8 +59,9 @@ with st.sidebar:
                          "HHO vortex nozzle ring: 4 swirled, downward-tilted brass tips (PLA cold-gas test fixture + metal STEP). "
                          "Fibonacci cone jig: golden-pitch conical coil-winding jig (S/M/L/XL, 2.0/2.5/3.2 mm wire, CW/CCW) with a 9-point index ring. "
                          "Rodin coil family: cubit-sized pendant / mini / large split coil, stands, winding stand, mold masters. "
-                         "Puzzle box: 'Nine Gate' 4-step mechanical puzzle box (130.9 / 65.45 mm cube, dial + maze + hidden drawer).")
-if mode not in ("Moai statue", "Black Madonna", "Photo → master", "Photo → 3D (Idol)", "Photo → relief", "Schauberger vortex", "Concrete test specimen molds", "Tetrix brazing jig", "Spiral wire jig", "HHO vortex nozzle ring", "Fibonacci cone jig", "Rodin coil family", "Puzzle box"):
+                         "Puzzle box: 'Nine Gate' 4-step mechanical puzzle box (130.9 / 65.45 mm cube, dial + maze + hidden drawer). "
+                         "Paddle-wheel boat: rubber-band paddle-wheel bath-toy speedboat (hull, axle, 2 wheels; waterline solved).")
+if mode not in ("Moai statue", "Black Madonna", "Photo → master", "Photo → 3D (Idol)", "Photo → relief", "Schauberger vortex", "Concrete test specimen molds", "Tetrix brazing jig", "Spiral wire jig", "HHO vortex nozzle ring", "Fibonacci cone jig", "Rodin coil family", "Puzzle box", "Paddle-wheel boat"):
     st.title("Rodin coil torus — groove lattice")
     st.caption(
         "Parametric CAD playground (**build123d** + Streamlit). Default preset **Photo replica**: "
@@ -85,6 +86,12 @@ if mode == "Fibonacci cone jig":
     import fib_cone_page
 
     fib_cone_page.render(fib_cone_page.sidebar())
+    st.stop()
+
+if mode == "Paddle-wheel boat":
+    import paddle_boat_page
+
+    paddle_boat_page.render(paddle_boat_page.sidebar())
     st.stop()
 
 if mode == "Puzzle box":
