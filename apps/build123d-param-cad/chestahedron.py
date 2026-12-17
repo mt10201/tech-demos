@@ -1,5 +1,6 @@
-"""Chestahedron drill-rod test piece: Frank Chester's 7-faced solid (4 equilateral triangles + 3 kites, all equal
-area) on an M6 threaded rod, to spin in water with a drill (mm, Z up, base triangle on the bed, apex up).
+"""Chestahedron with integral round shank: Frank Chester's 7-faced solid (4 equilateral triangles + 3 kites, all
+equal area), fully solid, with a cylindrical shank growing out of the pointed apex to chuck straight in a drill
+(mm, Z up, base triangle on the bed, shank up).
 
 Vertices: unit base edge, from frankchester.com/chestahedron-calculations (Dr. Karl Maret) / Chester's booklet,
 re-expressed with Y up -> Z up here and the base triangle ABC centred on the origin. The 3-fold axis is X = Y = 0.
@@ -40,17 +41,19 @@ FACES: List[Tuple[str, ...]] = [
 UNIT_HEIGHT = UNIT_VERTICES["T"][2]
 
 
+MAX_TOTAL_HEIGHT = 195.0               # shank length slider caps the total height here (Ender 2 Z = 200)
+SHANK_EMBED = 20.0                     # how far below the apex the shank cylinder starts (buried inside the body)
+
+
 @dataclass(frozen=True)
 class ChestaParams:
     edge: float = 50.0                 # triangle edge length (mm)
     version: str = "flat"              # "flat" | "rounded"
     dome_frac: float = 0.08            # rounded: dome height at face centre as a fraction of the edge
-    bore_d: float = 6.5                # through bore on the 3-fold axis (M6 rod; ~6.6 for 1/4 in rod)
-    nut_af: float = 10.3               # base hex pocket across flats (M6 nut 10.0)
-    nut_depth: float = 5.5             # base hex pocket depth
-    base_pocket: bool = True
-    apex_flat: bool = True             # small horizontal flat at the apex for the top washer
-    apex_flat_drop: float = 0.0        # 0 = auto: cut where the wall around the bore is >= 2 mm (~11.5 mm below apex at 50 mm)
+    shank: bool = True                 # integral round shank growing out of the apex
+    shank_d: float = 10.0              # shank diameter (mm), 6-13
+    shank_len: float = 90.0            # free shank length beyond the apex (mm)
+    fillet_r: float = 1.0              # flat version: small fillet where the shank meets the faces (0 = none)
 
 
 DEFAULT = ChestaParams()
@@ -215,24 +218,21 @@ def rounded_mesh(p: ChestaParams, n: int = 36) -> trimesh.Trimesh:
 
 
 # ------------------------------------------------------------------------------------------ build
-def _hex_prism(af: float, z0: float, z1: float, rot_deg: float = 0.0):
-    """Hexagonal prism, af = across flats, flats facing +-X when rot 0."""
-    mf = _mf()
-    R = af / math.sqrt(3.0)            # corner radius
-    pts = [(R * math.cos(math.radians(60 * k + 30 + rot_deg)), R * math.sin(math.radians(60 * k + 30 + rot_deg)))
-           for k in range(6)]
-    cs = mf.CrossSection([pts])
-    return mf.Manifold.extrude(cs, z1 - z0).translate((0, 0, z0))
+def apex_height(p: ChestaParams) -> float:
+    return UNIT_HEIGHT * p.edge
 
 
-KITE_RADIAL_SLOPE = 0.45952   # unit edge: horizontal distance axis -> nearest kite face per mm below the apex
+def max_shank_len(p: ChestaParams) -> float:
+    return MAX_TOTAL_HEIGHT - apex_height(p)
 
 
-def apex_flat_z(p: ChestaParams, min_wall: float = 2.0) -> float:
-    """Height of the apex flat: the 6.5 mm bore breaks out through the three kite faces near the pointed apex and
-    would leave three thin prongs, so the top is cut flat where the wall around the bore is >= min_wall."""
-    H = UNIT_HEIGHT * p.edge
-    return H - (p.bore_d / 2 + min_wall) / KITE_RADIAL_SLOPE
+def effective_shank_len(p: ChestaParams) -> float:
+    return float(min(p.shank_len, max_shank_len(p)))
+
+
+def shank_span(p: ChestaParams):
+    H = apex_height(p)
+    return H - SHANK_EMBED, H + effective_shank_len(p)
 
 
 def build_manifold(p: ChestaParams):
@@ -245,24 +245,37 @@ def build_manifold(p: ChestaParams):
         body = _man(*_arrays(rounded_mesh(p)))
         # domed base -> cut everything below the original base plane so it sits flat on the bed
         body = body ^ mf.Manifold.cube((1000, 1000, 1000)).translate((-500, -500, 0))
-    H = UNIT_HEIGHT * p.edge
-    bore = mf.Manifold.cylinder(H + 20.0, p.bore_d / 2, circular_segments=128).translate((0, 0, -10.0))
-    body = body - bore
-    if p.base_pocket:
-        # corner toward +X (base vertex A): flats face the base-edge directions +-Y
-        body = body - _hex_prism(p.nut_af, -1.0, p.nut_depth, rot_deg=0.0)
-    apex_z = None
-    if p.apex_flat:
-        apex_z = apex_flat_z(p) if p.apex_flat_drop <= 0 else H - p.apex_flat_drop
-        body = body.trim_by_plane((0, 0, -1), -apex_z)      # keep z <= apex_z
-    return body, dict(apex_flat_z=apex_z, ideal_apex_z=H)
+    info = dict(apex_z=apex_height(p), shank_len=effective_shank_len(p), shank_len_capped=effective_shank_len(p) < p.shank_len)
+    if p.shank:
+        z0, z1 = shank_span(p)
+        cyl = mf.Manifold.cylinder(z1 - z0, p.shank_d / 2, circular_segments=128).translate((0, 0, z0))
+        body = body + cyl
+        info["shank_z0"] = z0
+    return body, info
 
 
 def build(p: ChestaParams = DEFAULT) -> Tuple[trimesh.Trimesh, dict]:
-    man, info = build_manifold(p)
-    tm = _tm(man)
+    if p.version == "flat" and p.shank and p.fillet_r > 0:
+        # tessellate the filleted B-rep so STL and STEP agree
+        solid, finfo = b3d_solid(p, return_info=True)
+        tm = _solid_to_trimesh(solid)
+        man, info = build_manifold(p)
+        info.update(finfo)
+    else:
+        man, info = build_manifold(p)
+        tm = _tm(man)
     tm.apply_translation((0, 0, -tm.bounds[0][2]))
     return tm, info
+
+
+def _solid_to_trimesh(solid, tol=0.01) -> trimesh.Trimesh:
+    import os, tempfile
+    from build123d import export_stl
+    fd, path = tempfile.mkstemp(suffix=".stl"); os.close(fd)
+    export_stl(solid, path, tolerance=tol, angular_tolerance=0.1)
+    tm = trimesh.load(path, force="mesh"); os.remove(path)
+    tm.merge_vertices()
+    return tm
 
 
 def flat_reference(p: ChestaParams) -> trimesh.Trimesh:
@@ -278,29 +291,42 @@ def rounded_reference(p: ChestaParams):
 
 
 # ------------------------------------------------------------------------------------------ build123d STEP
-def b3d_solid(p: ChestaParams):
-    """Exact B-rep of the flat version (build123d): hull solid, axial bore, base hex nut pocket, apex flat."""
+def _b3d_body(p: ChestaParams):
     import build123d as bd
     from OCP.BRepBuilderAPI import BRepBuilderAPI_MakeSolid
-
-    if p.version != "flat":
-        raise ValueError("STEP is only made for the flat version (the rounded version is a mesh)")
     V = vertices(p)
     P = {k: bd.Vector(*np.asarray(v, float)) for k, v in V.items()}
     faces = [bd.Face(bd.Wire.make_polygon([P[n] for n in f], close=True)) for f in FACES]
-    shell = bd.Shell(faces)
-    solid = bd.Solid(BRepBuilderAPI_MakeSolid(shell.wrapped).Solid())
+    solid = bd.Solid(BRepBuilderAPI_MakeSolid(bd.Shell(faces).wrapped).Solid())
     if solid.volume < 0:
         solid = bd.Solid(solid.wrapped.Reversed())
-    H = UNIT_HEIGHT * p.edge
-    solid = solid - bd.Pos(0, 0, -10) * bd.Cylinder(p.bore_d / 2, H + 20, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
-    if p.base_pocket:
-        hexf = bd.RegularPolygon(p.nut_af / math.sqrt(3.0), 6, major_radius=True, rotation=30)
-        solid = solid - bd.Pos(0, 0, -1) * bd.extrude(hexf, p.nut_depth + 1)
-    if p.apex_flat:
-        z = apex_flat_z(p) if p.apex_flat_drop <= 0 else H - p.apex_flat_drop
-        solid = solid - bd.Pos(0, 0, z) * bd.Box(1000, 1000, 1000, align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
     return solid
+
+
+def b3d_solid(p: ChestaParams, return_info: bool = False):
+    """Exact B-rep of the flat version: solid chestahedron + integral round shank (+ small junction fillet)."""
+    import build123d as bd
+    if p.version != "flat":
+        raise ValueError("STEP is only made for the flat version (the rounded version is a mesh)")
+    solid = _b3d_body(p)
+    info = dict(fillet_r_applied=0.0)
+    if p.shank:
+        H = apex_height(p)
+        z0, z1 = shank_span(p)
+        solid = solid + bd.Pos(0, 0, z0) * bd.Cylinder(p.shank_d / 2, z1 - z0,
+                                                      align=(bd.Align.CENTER, bd.Align.CENTER, bd.Align.MIN))
+        if p.fillet_r > 0:
+            cand = [e for e in solid.edges() if "ELLIPSE" in str(e.geom_type) and e.bounding_box().min.Z > z0 + 0.01]
+            for r in (p.fillet_r, p.fillet_r * 0.5):
+                try:
+                    f = bd.fillet(cand, r)
+                    if len(f.solids()) == 1 and f.is_valid:
+                        solid, info["fillet_r_applied"] = f, r
+                        break
+                except Exception:  # noqa: BLE001
+                    continue
+    solid = solid.clean()
+    return (solid, info) if return_info else solid
 
 
 def step_bytes(p: ChestaParams) -> bytes:
@@ -319,30 +345,72 @@ def _section_loops(tm: trimesh.Trimesh, z: float):
     return [] if s is None else list(s.discrete)
 
 
-def _bore_d_at(tm, z):
-    loops = _section_loops(tm, z)
-    if len(loops) < 2:
-        return None
-    inner = min(loops, key=lambda l: np.hypot(l[:, 0], l[:, 1]).max())
-    r = np.hypot(inner[:, 0], inner[:, 1])
-    return float(2 * r.mean())
+def shank_measure(p: ChestaParams, tm: trimesh.Trimesh) -> dict:
+    """Diameter and axis offset of the free shank at several heights above the apex."""
+    H = apex_height(p)
+    L = effective_shank_len(p)
+    ds, offs = [], []
+    for fr in (0.15, 0.5, 0.9):
+        loops = _section_loops(tm, H + fr * L)
+        if len(loops) != 1:
+            return dict(ok=False, loops=len(loops))
+        pts = loops[0][:, :2]
+        c = (pts.min(0) + pts.max(0)) / 2
+        r = np.hypot(pts[:, 0] - c[0], pts[:, 1] - c[1])
+        ds.append(2 * float(r.mean()))
+        offs.append(float(np.hypot(*c)))
+    return dict(shank_d_mm=round(float(np.mean(ds)), 3), shank_roundness_mm=round(float(np.ptp(ds)), 4),
+                shank_axis_offset_mm=round(max(offs), 4), ok=True)
 
 
-def _hex_af_at(tm, z):
-    loops = _section_loops(tm, z)
-    if len(loops) < 2:
-        return None
-    inner = min(loops, key=lambda l: np.hypot(l[:, 0], l[:, 1]).max())
-    pts = inner[:, :2]
-    # across flats: support width in the flat-normal directions; min width over angles = across flats
-    ang = np.linspace(0, np.pi, 721)
-    widths = [np.ptp(pts @ np.array([np.cos(a), np.sin(a)])) for a in ang]
-    return float(min(widths)), float(max(widths))
+def apex_profile(p: ChestaParams, tm: trimesh.Trimesh) -> dict:
+    """The pointed apex is restored: the apex tip itself is enclosed by the shank, so check that
+    (1) total height = apex height + free shank length, and
+    (2) below the shank root (apex - SHANK_EMBED) the cross-section matches the ideal un-truncated solid."""
+    H = apex_height(p)
+    ref = flat_reference(C_ref_params(p))
+    out = {}
+    ok = True
+    for dz in (SHANK_EMBED + 2.0, SHANK_EMBED + 8.0):
+        z = H - dz
+        def rr(m):
+            loops = _section_loops(m, z)
+            l = max(loops, key=lambda l: np.hypot(l[:, 0], l[:, 1]).max())[:, :2]
+            rmax = float(np.hypot(l[:, 0], l[:, 1]).max())
+            a2, b2 = l[:-1], l[1:]
+            d = b2 - a2
+            t = np.clip(-np.einsum("ij,ij->i", a2, d) / np.maximum(np.einsum("ij,ij->i", d, d), 1e-12), 0, 1)
+            foot = a2 + t[:, None] * d
+            return float(np.hypot(foot[:, 0], foot[:, 1]).min()), rmax
+        a_, b_ = rr(tm)
+        out[f"section_{dz:g}mm_below_apex_rmin_rmax"] = [round(a_, 3), round(b_, 3)]
+        if p.version == "flat":
+            ai, bi = rr(ref)
+            out[f"ideal_{dz:g}mm_below_apex_rmin_rmax"] = [round(ai, 3), round(bi, 3)]
+            ok = ok and abs(a_ - ai) < 0.02 and abs(b_ - bi) < 0.02
+    # where the free shank begins: highest z at which the section still extends beyond the shank radius
+    emerge = None
+    for z in np.arange(H + 1.0, H - SHANK_EMBED - 2, -0.05):
+        loops = _section_loops(tm, z)
+        if loops:
+            l = max(loops, key=lambda l: np.hypot(l[:, 0], l[:, 1]).max())
+            if np.hypot(l[:, 0], l[:, 1]).max() > p.shank_d / 2 + 0.03:
+                emerge = z + 0.05
+                break
+    out["free_shank_starts_z_mm"] = None if emerge is None else round(float(emerge), 2)
+    out["free_shank_starts_below_apex_mm"] = None if emerge is None else round(float(H - emerge), 2)
+    L = effective_shank_len(p)
+    out["apex_height_restored"] = bool(abs(tm.bounds[1][2] - (H + L)) < 0.01)
+    out["body_below_root_matches_ideal"] = bool(ok) if p.version == "flat" else None
+    return out
+
+
+def C_ref_params(p: ChestaParams) -> ChestaParams:
+    return p
 
 
 def contains_flat(p: ChestaParams, tol_mm3: float = 1.0) -> dict:
     """Rounded undrilled solid must contain the flat undrilled solid (outside the base plane)."""
-    mf = _mf()
     flat = flat_solid(p)
     r = _man(*_arrays(rounded_reference(p)))
     outside = (flat - r).volume()
@@ -354,62 +422,47 @@ def verify(p: ChestaParams, tm: trimesh.Trimesh, info: dict | None = None) -> di
     parts = tm.split(only_watertight=False)
     b = tm.bounds
     ext = b[1] - b[0]
-    H = float(ext[2])
-    mid = (p.nut_depth + H) / 2 if p.base_pocket else H / 2
-    bore = _bore_d_at(tm, mid)
-    hexm = _hex_af_at(tm, p.nut_depth / 2) if p.base_pocket else None
-    # pocket depth: highest z where the hex is still present (inner loop wider than the bore)
-    depth = None
-    if p.base_pocket:
-        zs = np.arange(0.1, p.nut_depth + 2.0, 0.05)
-        last = 0.0
-        for z in zs:
-            d = _bore_d_at(tm, z)
-            if d is not None and d > p.bore_d + 1.0:
-                last = z
-            else:
-                break
-        depth = round(float(last) + 0.025, 2)
-    # top flat: area of faces at z = H facing up
-    top = (np.abs(tm.triangles[:, :, 2] - H) < 1e-3).all(axis=1)
-    top_area = float(tm.area_faces[top].sum())
+    H = apex_height(p)
+    L = effective_shank_len(p) if p.shank else 0.0
+    total = H + L
     base = (np.abs(tm.triangles[:, :, 2]) < 1e-3).all(axis=1)
     base_area = float(tm.area_faces[base].sum())
-    apex_wall = None
-    loops = _section_loops(tm, H - 0.05)
-    if len(loops) >= 2:
-        outer = max(loops, key=lambda l: np.hypot(l[:, 0], l[:, 1]).max())
-        apex_wall = round(float(np.hypot(outer[:, 0], outer[:, 1]).min() - p.bore_d / 2), 2)
-    fits = bool(ext[0] <= BED_ENDER2[0] and ext[1] <= BED_ENDER2[1] and ext[2] <= BED_ENDER2[2])
+    genus = int((2 - tm.euler_number) // 2)
     r = dict(
         version=p.version, edge_mm=p.edge,
         watertight=bool(tm.is_watertight), winding_consistent=bool(tm.is_winding_consistent),
-        shells=len(parts), volume_mm3=round(float(tm.volume), 1), volume_ml=round(float(tm.volume) / 1000, 2),
+        shells=len(parts), genus=genus, no_internal_voids=bool(len(parts) == 1),
+        volume_mm3=round(float(tm.volume), 1), volume_ml=round(float(tm.volume) / 1000, 2),
         pla_mass_g_solid=round(float(tm.volume) / 1000 * 1.24, 1),
-        bbox_mm=[round(float(x), 2) for x in ext], height_mm=round(H, 2),
-        ideal_height_mm=round(UNIT_HEIGHT * p.edge, 2),
-        apex_flat_z_mm=None if info.get("apex_flat_z") is None else round(float(info["apex_flat_z"]), 2),
-        apex_flat_area_mm2=round(top_area, 1), apex_min_wall_mm=apex_wall,
+        bbox_mm=[round(float(x), 2) for x in ext],
+        total_height_mm=round(float(ext[2]), 2),
+        apex_height_mm=round(H, 3),
+        shank_d_nominal_mm=p.shank_d if p.shank else None,
+        shank_free_length_mm=round(L, 2) if p.shank else 0.0,
+        shank_len_capped=bool(info.get("shank_len_capped", False)),
+        fillet_r_applied_mm=info.get("fillet_r_applied", 0.0 if p.version == "flat" else None),
         base_flat_area_mm2=round(base_area, 1), min_z=round(float(b[0][2]), 4),
-        bore_d_mm=None if bore is None else round(bore, 3),
-        nut_pocket_across_flats_mm=None if hexm is None else round(hexm[0], 3),
-        nut_pocket_across_corners_mm=None if hexm is None else round(hexm[1], 3),
-        nut_pocket_depth_mm=depth,
-        euler_number=int(tm.euler_number), fits_ender2_bed=fits,
     )
-    r["ok"] = bool(r["watertight"] and r["shells"] == 1 and tm.volume > 0 and abs(b[0][2]) < 1e-6 and fits
-                   and bore is not None and abs(bore - p.bore_d) < 0.02
-                   and (not p.base_pocket or (hexm is not None and abs(hexm[0] - p.nut_af) < 0.03
-                                              and abs(depth - p.nut_depth) < 0.06)))
+    if p.shank:
+        r.update(shank_measure(p, tm))
+        r.update(apex_profile(p, tm))
+    fits = bool(ext[0] <= BED_ENDER2[0] and ext[1] <= BED_ENDER2[1] and ext[2] <= BED_ENDER2[2] + 1e-6)
+    r["fits_ender2_bed"] = fits
+    ok = (r["watertight"] and r["shells"] == 1 and genus == 0 and tm.volume > 0 and abs(b[0][2]) < 1e-6 and fits
+          and abs(ext[2] - total) < 0.01 and ext[2] <= MAX_TOTAL_HEIGHT + 1e-6)
+    if p.shank:
+        ok = ok and r.get("ok", False) and abs(r["shank_d_mm"] - p.shank_d) < 0.03 and r["shank_axis_offset_mm"] < 0.02
+    r["ok"] = bool(ok)
     return r
 
 
 def report(p: ChestaParams) -> dict:
     g = geometry_check(p.edge)
-    return dict(edge_mm=p.edge, ideal_height_mm=round(UNIT_HEIGHT * p.edge, 3),
+    return dict(edge_mm=p.edge, apex_height_mm=round(UNIT_HEIGHT * p.edge, 3),
                 ideal_volume_ml=round(g["volume_over_edge3"] * p.edge ** 3 / 1000, 2),
                 ideal_surface_area_mm2=round(g["total_area_over_edge2"] * p.edge ** 2, 1),
                 dome_height_mm=round(p.dome_frac * p.edge, 2) if p.version == "rounded" else 0.0,
+                max_shank_len_mm=round(max_shank_len(p), 2),
                 geometry_check_ok=g["ok"])
 
 

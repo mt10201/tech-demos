@@ -61,7 +61,7 @@ with st.sidebar:
                          "Rodin coil family: cubit-sized pendant / mini / large split coil, stands, winding stand, mold masters. "
                          "Puzzle box: 'Nine Gate' 4-step mechanical puzzle box (130.9 / 65.45 mm cube, dial + maze + hidden drawer). "
                          "Paddle-wheel boat: rubber-band paddle-wheel bath-toy speedboat (hull, axle, 2 wheels; waterline solved). "
-                         "Chestahedron: Frank Chester's 7-faced solid on an M6 rod, flat or rounded soap-bubble, for drill-spun water tests.")
+                         "Chestahedron: Frank Chester's 7-faced solid with an integral round shank out of the apex, flat or rounded soap-bubble, chucked straight in a drill for water tests.")
 if mode not in ("Moai statue", "Black Madonna", "Photo → master", "Photo → 3D (Idol)", "Photo → relief", "Schauberger vortex", "Concrete test specimen molds", "Tetrix brazing jig", "Spiral wire jig", "HHO vortex nozzle ring", "Fibonacci cone jig", "Rodin coil family", "Puzzle box", "Paddle-wheel boat", "Chestahedron"):
     st.title("Rodin coil torus — groove lattice")
     st.caption(

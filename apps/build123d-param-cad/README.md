@@ -707,19 +707,22 @@ Both are watertight single bodies of genus 1, in mm, with their lowest point at 
 
 ![70 mm torus groove comparison](media/rodin_70mm_v2_comparison.png)
 
-## Chestahedron drill-rod test piece
+## Chestahedron with integral round shank
 
-New mode **Chestahedron** (chestahedron.py, chestahedron_page.py): Frank Chester's 7-faced solid (4 equilateral
-triangles + 3 equal-area kites) on an M6 rod along its 3-fold axis, to spin in water with a drill.
+Mode **Chestahedron** (chestahedron.py, chestahedron_page.py): Frank Chester's 7-faced solid (4 equilateral
+triangles + 3 equal-area kites), fully solid with no holes, with a round (cylindrical) shank growing straight out of
+the pointed apex, coaxial with the 3-fold axis, to chuck directly in a drill and spin in water.
 
-* Triangle edge slider 25-90 mm (default 50 mm, ideal height 62.8 mm). Version: **Flat** (exact facets, STL + STEP) or
-  **Rounded** soap-bubble (each face domed outward by 8 % of the edge, original edges stay crisp; STL only). The rounded
-  version's domed base is cut flat at the base plane so it prints flat.
-* 6.5 mm bore on the axis (6.6 mm option for 1/4 in rod); recessed hex pocket in the base, 10.3 mm across flats, 5.5 mm
-  deep, for an M6 nut. The bore breaks out through the three kite faces near the pointed apex, so the apex end is cut
-  flat about 11.4 mm below the ideal apex (wall >= 2 mm around the bore) to give the top washer a seat.
-* Use: 250-300 mm M6 threaded rod through the bore, nut + washer on each end, plain rod end in the drill chuck.
-  Test: spin slowly straight down, then tilted about 36 degrees; food colouring or ground pepper; slow-motion video.
+* Triangle edge slider 25-90 mm (default 50 mm, apex height 62.8 mm = 1.256407783 x edge). Version: **Flat** (exact
+  facets, STL + STEP) or **Rounded** soap-bubble (faces domed outward by 8 % of the edge, crisp original edges; STL only).
+  The rounded version's domed base is cut flat at the base plane so it prints flat.
+* Shank: diameter 6-13 mm (default 10), free length beyond the apex 40-150 mm (default 90). Total height at defaults
+  about 152.8 mm. The length is capped so the total height stays <= 195 mm. The shank cylinder is buried 20 mm into the
+  body and meets the faces where they narrow to its diameter; the flat version gets a 1 mm fillet at that junction.
+* Use: chuck the shank directly in the drill (no rod or nuts). Print base down, shank up; in Orca use a height-range
+  modifier with 100 % infill on the shank; low to medium drill speed.
+* Test: straight down first, then tilt the drill about 36 degrees from vertical, as Chester did; dye or pepper; slow motion.
 * Reference: https://frankchester.com/chestahedron-calculations
+* Earlier drill-rod version (through bore + nut pocket) remains in /workspace/exports/chestahedron_drill_rod/.
 
-Rebuild exports: python scripts/build_chestahedron.py [out_dir].
+Rebuild exports: python scripts/build_chestahedron.py [out_dir] (default /workspace/exports/chestahedron_shank).
