@@ -42,7 +42,7 @@ class BoatParams:
     paddle_depth: float = 14.0       # radial blade depth (drum radius = wheel_d/2 - depth)
     paddle_width: float = 12.0       # axial width of wheel / blades
     paddle_t: float = 2.4            # blade thickness
-    band_span: float = 72.0          # turning-post centre to axle centre (v1 default was 65)
+    band_span: float = 68.0          # turning-post centre to axle centre (v2.1: 68, was 72; v1 default was 65)
     drive: str = "v2"                # "v2" = grip axle + single-strand U-path; "v1" = band draped over a smooth axle
     hub_d: float = 9.5               # v2 axle hub (grip) diameter
     hub_len: float = 9.0             # v2 hub length along the axle
@@ -60,6 +60,9 @@ class BoatParams:
     infill: float = 0.15
     z_axle: float | None = None      # None = solved from the waterline
 
+
+V2_POST_AFT = 4.0        # v2.1: cockpit/windshield placed as if the post were this far further forward
+V2_ROUNDEL_AFT = 10.0      # v2.1: race-number roundel moved this far aft so it sits on the flat hull side
 
 DEFAULT = BoatParams()
 
@@ -150,9 +153,12 @@ def layout(p: BoatParams) -> dict:
     ws_len = 15.0 * s
     if p.drive == "v2":
         zl = z_ax + 1.5
+        # v2.1: the post moved 4 mm aft (band_span 72 -> 68) but the cockpit + windshield stay where the 72 mm layout put
+        # them, so the gap between the post head and the front wall grows by 4 mm. x_ck = post position of that layout.
+        x_ck = x_ax + p.band_span + V2_POST_AFT
         lay.update(hub_r=p.hub_d / 2, hub_len=p.hub_len, wind_r=p.wound_r, z_floor=z_ax - p.wound_r - 1.0, z_trench=Hd - 5.0, z_leg=zl,
-                   post_r=p.post_r, ch_w=16.0, pocket=(x_post - 10.0, x_post + 7.5), pocket_w=26.0,
-                   x_H=x_ax + p.wound_r + 7.0, y_H=-3.0, H_r=2.2)
+                   post_r=p.post_r, ch_w=16.0, pocket=(x_ck - 10.0, x_ck + 7.5), pocket_w=26.0, x_ck=x_ck,
+                   roundel_shift=V2_ROUNDEL_AFT)
         ws_len = 7.5 * s
     lay["coaming"] = (lay["pocket"][0] - 4.0, lay["pocket"][1] + 2.0)
     lay["ws"] = (lay["pocket"][1] - 1.0, lay["pocket"][1] + ws_len)
@@ -300,7 +306,7 @@ def hull(p: BoatParams, lay: dict | None = None, envelope: bool = False, both: b
         side_parts.append(_slab(ring, zc - 2.0 - dz, 4.0 + dz))
     body = body + mf.Manifold.batch_boolean(side_parts, mf.OpType.Add)
     # race-number roundels (45-deg bevel) with debossed numerals, both sides, readable from outside
-    xr, zr, R0 = lay["pocket"][0] - 2.0, 0.5 * Hd + 0.5, 8.0 * s
+    xr, zr, R0 = lay["pocket"][0] - 2.0 - lay.get("roundel_shift", 0.0), 0.5 * Hd + 0.5, 8.0 * s
     glyph = _glyphs_2d(p.race_number.strip(), 8.4 * s, 1.5 * s)
     from shapely import affinity
     for side in (-1, 1):
@@ -355,7 +361,8 @@ def hull(p: BoatParams, lay: dict | None = None, envelope: bool = False, both: b
 
 def _v2_cuts(p: BoatParams, lay: dict, body):
     """v2 drive: bundle pit round the axle, shallow trench to the cockpit, stern snap slot, turning post P (front of the
-    cockpit) and anchor hook H (just ahead of the pit). Both posts have 45-degree flared heads."""
+    cockpit). The post has a 45-degree flared head. v2.1: the middle anchor hook H is gone; the band loops from the axle
+    hub hook, round the front turning post and back."""
     from shapely.geometry import box
     mf = _mf()
     xa, za, wr = lay["x_ax"], lay["z_ax"], lay["wind_r"]
@@ -377,7 +384,6 @@ def _v2_cuts(p: BoatParams, lay: dict, body):
         cap = mf.Manifold.cylinder(1.4, rh, rh - 1.0, SEG).translate((x, y, ztn + rh - r))
         return neck + flare + cap
     body = body + post(lay["x_post"], 0.0, lay["post_r"], lay["post_r"] + 2.0)
-    body = body + post(lay["x_H"], lay["y_H"], lay["H_r"], lay["H_r"] + 1.4)
     return body
 
 
@@ -500,15 +506,14 @@ def _band_path_v2(lay, wound, rb=0.85):
     xa, za = lay["x_ax"], lay["z_ax"]
     zA = za + (lay["wind_r"] if wound else lay["hub_r"] + rb)
     xP, rp, zl = lay["x_post"], lay["post_r"] + rb, lay["z_leg"]
-    xH, yH, rH = lay["x_H"], lay["y_H"], lay["H_r"] + rb
-    pts = [(xa, -2.0, zA), (xH, yH - rH, zl), (xP, -rp, zl)]
+    pts = [(xa, -2.0, zA), (xP, -rp, zl)]
     pts += [(xP + rp * math.sin(f), -rp * math.cos(f), zl) for f in np.linspace(0, math.pi, 25)[1:-1]]
     pts += [(xP, rp, zl), (xa, 2.0, zA)]
     return np.array(pts, float)
 
 
 def _band_mesh_v2(lay, wound=False, rb=0.8):
-    """Single-strand U-path: axle slot -> stern hook H -> front turning post P -> back to the axle. wound=True starts the
+    """Single-strand loop: axle hub slot/hook -> front turning post P -> back to the axle. wound=True starts the
     legs on the full wound-band envelope (radius wound_r) and appends that envelope (last body)."""
     import trimesh
     pts = _band_path_v2(lay, wound)
@@ -797,13 +802,71 @@ def verify(p: BoatParams, out: dict, lay: dict) -> dict:
         res["fit"].update(hub_d_mm=p.hub_d, hub_len_mm=p.hub_len, channel_width_mm=lay["ch_w"],
                           hub_to_channel_wall_each_side_mm=round((lay["ch_w"] - p.hub_len) / 2, 2),
                           turning_post_radius_mm=lay["post_r"], turning_post_head_radius_mm=lay["post_r"] + 2.0,
-                          hook_H_to_wound_envelope_mm=round(lay["x_H"] - lay["H_r"] - 1.4 - (lay["x_ax"] + lay["wind_r"]), 2),
-                          band_span_mm=p.band_span)
+                          band_span_mm=p.band_span, **post_wall_gap(A["hull"], lay), **roundel_side_check(p, lay, out["hull"]))
     f = res["fit"]
     f["ok"] = bool(all(v < 0.05 for v in inter.values()) and band_hit < 0.05 and wound_hit < 0.05
                    and f["wheel_to_hull_mm"] >= p.wheel_gap - 0.3 and f["axle_to_slot_mm"] > 0.05
-                   and (p.drive == "v1" or (f["wound_band_envelope_gap_to_hull_mm"] >= 0.5 and f["hook_H_to_wound_envelope_mm"] >= 1.0)))
+                   and (p.drive == "v1" or (f["wound_band_envelope_gap_to_hull_mm"] >= 0.5 and f["post_head_to_front_wall_gap_mm"] >= 3.0
+                                                and f["roundel_on_flat_side"] and f["roundel_back_fused"])))
     return res
+
+
+def post_wall_gap(hull_tm, lay: dict) -> dict:
+    """Clear gap along x between the front of the v2 turning-post head and the cockpit's front wall, on the centreline."""
+    import trimesh
+    ri = trimesh.ray.ray_triangle.RayMeshIntersector(hull_tm)
+    xp = lay["x_post"]
+    best = None
+    for z in np.linspace(lay["z_trench"] + 1.0, lay["Hd"] + 12.0, 60):
+        loc, _, _ = ri.intersects_location([[xp, 0.0, z]], [[1, 0, 0]], multiple_hits=True)
+        xs = sorted(float(l[0]) for l in loc if l[0] > xp + 0.5)
+        if len(xs) >= 2 and xs[0] < lay["pocket"][1] - 0.05:      # first hit is the post (not the wall itself)
+            g = xs[1] - xs[0]
+            best = g if best is None else min(best, g)
+    wall = lay["pocket"][1]
+    return dict(post_head_to_front_wall_gap_mm=round(best, 2) if best is not None else None,
+                post_centre_x_mm=round(xp, 2), cockpit_front_wall_x_mm=round(wall, 2))
+
+
+def roundel_side_check(p: BoatParams, lay: dict, hull_tm) -> dict:
+    """Race-number roundel vs the hull side. Flat: the bare hull side (main_hull, before stripes/roundels) is at
+    y = +-B/2 over the whole roundel footprint (root radius). Fused: on the built hull, just outside the bare side
+    (0.3 mm proud of it) the roundel footprint is solid, i.e. no void between the roundel back and the hull."""
+    s_, B = lay["s"], lay["B"]
+    xr = lay["pocket"][0] - 2.0 - lay.get("roundel_shift", 0.0)
+    zr, R0 = 0.5 * lay["Hd"] + 0.5, 8.0 * s_
+    Rb = R0 + 0.6 * 1.25                                   # roundel radius at its root (hull side)
+    bare = _tm(main_hull(lay))
+    pts = []
+    for side in (-1, 1):
+        for a in np.linspace(0, 2 * math.pi, 72, endpoint=False):
+            for rr in np.linspace(0.0, 1.0, 6):
+                pts.append((xr + rr * Rb * math.cos(a), zr + rr * Rb * math.sin(a)))
+    worst = 0.0
+    surf = []
+    for side in (-1, 1):
+        loc, idx, _ = bare.ray.intersects_location([[x, side * (B / 2 + 20), z] for x, z in pts],
+                                                   [[0, -side, 0]] * len(pts), multiple_hits=True)
+        ys = {}
+        for l, k in zip(loc, idx):
+            ys[k] = max(ys.get(k, 0.0), abs(float(l[1])))
+        for k in range(len(pts)):
+            y = ys.get(k)
+            surf.append(y)
+            if y is None:
+                worst = max(worst, 99.0)
+            else:
+                worst = max(worst, abs(B / 2 - y))
+    # fusion: points 0.2 mm inboard of the roundel's back plane (|y| = B/2 - 0.6) over the footprint must be solid.
+    # If the side fell away behind the roundel (bow taper), these points would sit in the void behind it.
+    probe = np.array([[x, side * (B / 2 - 0.6 - 0.2), z] for side in (-1, 1) for (x, z) in pts])
+    inside = hull_tm.contains(probe)
+    return dict(roundel_centre_x_mm=round(xr, 2), roundel_root_radius_mm=round(Rb, 2),
+                roundel_x_range_mm=[round(xr - Rb, 2), round(xr + Rb, 2)],
+                roundel_z_range_mm=[round(zr - Rb, 2), round(zr + Rb, 2)],
+                roundel_side_max_dev_from_flat_mm=round(worst, 3), roundel_on_flat_side=bool(worst <= 0.05),
+                roundel_back_fused=bool(inside.all()), roundel_probe_outside_count=int((~inside).sum()),
+                roundel_samples=int(len(probe)))
 
 
 def _bundle(lay, p):

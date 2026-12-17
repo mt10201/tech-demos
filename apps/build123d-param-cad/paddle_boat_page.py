@@ -14,16 +14,16 @@ def sidebar() -> B.BoatParams:
     sb.header("Paddle-wheel speedboat (mm)")
     drive = sb.radio("Drive", ["v2", "v1"], horizontal=True,
                      format_func=lambda d: "v2: grip axle + single-strand U-path" if d == "v2" else "v1: band draped over smooth axle",
-                     help="v2 (default): axle hub with a slot and hook that grips the band, and a long U-path (stern hook -> "
-                          "front turning post -> axle) so the whole band works as one strand. v1: the first version.")
+                     help="v2 (default): axle hub with a slot and hook that grips the band, and a single-strand loop (axle hub hook -> "
+                          "front turning post -> back to the axle). v1: the first version.")
     L = sb.slider("Hull length (scales the hull)", 110.0, 145.0, 130.0, 1.0,
                   help="Beam = 0.5 L, deck 0.2 L, windshield top 0.346 L. 130 mm -> 130 x 65 x 45.")
     wd = sb.slider("Wheel diameter", 40.0, 56.0, 48.0, 1.0)
     n = sb.radio("Paddles per wheel", [8, 6], horizontal=True)
     pdp = sb.slider("Paddle depth (radial blade length)", 9.0, 18.0, 14.0, 0.5)
     pw = sb.slider("Paddle width (axial)", 8.0, 16.0, 12.0, 0.5)
-    span = sb.slider("Band anchor-to-axle length", 50.0, 80.0, 72.0 if drive == "v2" else 65.0, 1.0, key=f"span_{drive}",
-                     help="Turning/steering post centre to axle centre. v2: 72 mm with a #33 band; v1: 65 mm with a #32.")
+    span = sb.slider("Band anchor-to-axle length", 50.0, 80.0, 68.0 if drive == "v2" else 65.0, 1.0, key=f"span_{drive}",
+                     help="Turning/steering post centre to axle centre. v2: 68 mm with a #33 band (v2.1; was 72); v1: 65 mm with a #32.")
     num = sb.text_input("Race number (1-2 digits)", "7", max_chars=2)
     loop = sb.checkbox("Bow loop for a pull string", True)
     hub_d, hub_len, wound_r = 9.5, 9.0, 14.0
@@ -90,8 +90,8 @@ def render(p: B.BoatParams) -> None:
         st.error(str(e)); return
     if p.drive == "v2":
         st.caption("Original CapelDesigns design, **v2 drive**. Push one end of the band through the slot in the axle hub and slip "
-                   "it over the hook on top: it cannot slip. Run the band forward past the stern hook, round the smooth turning "
-                   "post at the front of the cockpit and back to the hook, then click the axle into the stern slot, push a wheel "
+                   "it over the hook on top: it cannot slip. Stretch the band forward, round the front of the smooth turning "
+                   "post near the front of the cockpit and bring it back to the axle hook, then click the axle into the stern slot, push a wheel "
                    "onto each D-shaped end and roll the wheels **backward** to wind. Four printed parts, no glue, no hardware. "
                    "**STL in millimetres. Not sliced.**")
     else:

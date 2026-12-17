@@ -15,7 +15,7 @@ def default_build():
 
 
 def test_default_is_v2():
-    assert B.DEFAULT.drive == "v2" and B.DEFAULT.band_span == 72.0
+    assert B.DEFAULT.drive == "v2" and B.DEFAULT.band_span == 68.0
 
 
 def test_parts_watertight_single_body(default_build):
@@ -31,7 +31,9 @@ def test_fits(default_build):
     assert f["ok"], f
     assert f["wheel_to_hull_mm"] == pytest.approx(q.wheel_gap, abs=0.3)
     assert f["slot_mouth_mm"] < q.axle_d
-    assert f["wound_band_envelope_gap_to_hull_mm"] >= 0.5 and f["hook_H_to_wound_envelope_mm"] >= 1.0
+    assert f["wound_band_envelope_gap_to_hull_mm"] >= 0.5
+    assert f["post_head_to_front_wall_gap_mm"] >= 4.5 and f["cockpit_front_wall_x_mm"] == 39.5
+    assert f["roundel_on_flat_side"] and f["roundel_back_fused"] and f["roundel_centre_x_mm"] == 10.0
     assert f["hub_to_channel_wall_each_side_mm"] >= 2.0
 
 
@@ -74,6 +76,17 @@ def test_v2_band_model():
     assert r["best"]["twist_turns"] > r["v1_baseline"]["twist_turns"]
     assert r["best"]["wrap_turns"] >= r["v1_baseline"]["wrap_turns"]
     assert all(row["pull_N_at_4x"] > 0 for row in r["table"])
+
+
+def test_middle_hook_H_removed(default_build):
+    q, out, lay, ver, fl = default_build
+    assert not ({'x_H', 'y_H', 'H_r'} & set(lay)) and 'hook_H_to_wound_envelope_mm' not in ver['fit']
+    # nothing stands in the trench between the axle pit and the post: rays straight down the centre and 3 mm to port
+    hull = out['hull']
+    xs = np.linspace(lay['x_ax'] + lay['wind_r'] + 3.5, lay['pocket'][0] - 1.0, 25)
+    for y in (0.0, -3.0, 3.0):
+        z = hull.ray.intersects_location([[x, y, 60.0] for x in xs], [[0, 0, -1]] * len(xs), multiple_hits=False)[0][:, 2]
+        assert np.all(z < lay['z_trench'] + 0.05), (y, z)
 
 
 def test_band_path_clear_of_hull(default_build):

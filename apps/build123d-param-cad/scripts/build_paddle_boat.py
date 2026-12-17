@@ -39,7 +39,7 @@ def render(items, path, direction, title="", size=(1000, 760), target=None, mag=
 
 
 def main():
-    q, out, lay = B.build(B.BoatParams(drive=DRIVE, band_span=72.0 if DRIVE == "v2" else 65.0))
+    q, out, lay = B.build(B.BoatParams(drive=DRIVE, band_span=B.DEFAULT.band_span if DRIVE == "v2" else 65.0))
     fl = B.float_check(q, out, lay)
     ver = B.verify(q, out, lay)
     band = B.band_recommendation(q, lay)
@@ -57,7 +57,7 @@ def main():
     shots = []
     shots.append(render(asm, SH / "01_assembled_iso.png", (1.0, -1.25, 0.9), "Paddle-wheel speedboat - assembled (iso, band shown orange)"))
     shots.append(render(asm, SH / "02_assembled_iso_rear.png", (-1.1, 1.0, 0.9), "Assembled - rear 3/4"))
-    shots.append(render(asm, SH / "03_top_U_path.png", (0, 0, 1), "Top: single-strand U-path - axle slot -> hook H -> front turning post -> back to axle", up=(1, 0, 0)))
+    shots.append(render(asm, SH / "03_top_U_path.png", (0, 0, 1), "Top: single-strand loop - axle hub hook -> front turning post -> back to axle", up=(1, 0, 0)))
     ax_c = np.array([lay["x_ax"], 0.0, lay["z_ax"]])
     bw = B.band_mesh(lay, wound=True)
     wasm = [(A["hull"], HULL), (A["axle"], AXLE), (A["wheel_L"], WHEEL), (A["wheel_R"], WHEEL), (bw, BAND, 0.55)]
