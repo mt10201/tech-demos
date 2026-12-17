@@ -706,3 +706,20 @@ The sidebar exposes **grooves per direction** and **match depth to width**. The 
 Both are watertight single bodies of genus 1, in mm, with their lowest point at z = 0. Rebuild with `python scripts/export_rodin_70mm_v2.py [output_dir]`.
 
 ![70 mm torus groove comparison](media/rodin_70mm_v2_comparison.png)
+
+## Chestahedron drill-rod test piece
+
+New mode **Chestahedron** (chestahedron.py, chestahedron_page.py): Frank Chester's 7-faced solid (4 equilateral
+triangles + 3 equal-area kites) on an M6 rod along its 3-fold axis, to spin in water with a drill.
+
+* Triangle edge slider 25-90 mm (default 50 mm, ideal height 62.8 mm). Version: **Flat** (exact facets, STL + STEP) or
+  **Rounded** soap-bubble (each face domed outward by 8 % of the edge, original edges stay crisp; STL only). The rounded
+  version's domed base is cut flat at the base plane so it prints flat.
+* 6.5 mm bore on the axis (6.6 mm option for 1/4 in rod); recessed hex pocket in the base, 10.3 mm across flats, 5.5 mm
+  deep, for an M6 nut. The bore breaks out through the three kite faces near the pointed apex, so the apex end is cut
+  flat about 11.4 mm below the ideal apex (wall >= 2 mm around the bore) to give the top washer a seat.
+* Use: 250-300 mm M6 threaded rod through the bore, nut + washer on each end, plain rod end in the drill chuck.
+  Test: spin slowly straight down, then tilted about 36 degrees; food colouring or ground pepper; slow-motion video.
+* Reference: https://frankchester.com/chestahedron-calculations
+
+Rebuild exports: python scripts/build_chestahedron.py [out_dir].
